@@ -3,6 +3,7 @@ package io.macmedia.app.media
 import android.graphics.BitmapFactory
 import android.os.Looper
 import android.util.Base64
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -49,7 +50,15 @@ class RemoteMediaPlayer(
             .add(Player.COMMAND_SEEK_FORWARD)
             .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
             .add(Player.COMMAND_GET_METADATA)
+            .add(Player.COMMAND_GET_DEVICE_VOLUME)
+            .add(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)
+            .add(Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
             .add(Player.COMMAND_STOP)
+            .build()
+
+        val deviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
+            .setMinVolume(0)
+            .setMaxVolume(100)
             .build()
 
         val metadataBuilder = MediaMetadata.Builder()
@@ -78,6 +87,9 @@ class RemoteMediaPlayer(
 
         return State.Builder()
             .setAvailableCommands(commands)
+            .setDeviceInfo(deviceInfo)
+            .setDeviceVolume(latestState.systemVolume.coerceIn(0, 100))
+            .setIsDeviceMuted(latestState.muted)
             .setPlayWhenReady(isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
             .setPlaybackState(if (hasSource) Player.STATE_READY else Player.STATE_IDLE)
             .setPlaylist(listOf(itemData))
@@ -86,6 +98,28 @@ class RemoteMediaPlayer(
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
             .build()
+    }
+
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
+        repository.sendMediaAction("SET_VOLUME", volume = deviceVolume.coerceIn(0, 100))
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        repository.sendMediaAction("VOLUME_UP")
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        repository.sendMediaAction("VOLUME_DOWN")
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetDeviceMuted(muted: Boolean, flags: Int): ListenableFuture<*> {
+        if (muted != latestState.muted) {
+            repository.sendMediaAction("TOGGLE_MUTE")
+        }
+        return Futures.immediateVoidFuture()
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {

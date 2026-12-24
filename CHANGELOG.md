@@ -5,6 +5,7 @@ All notable changes to MacMedia are documented in this file.
 ## [0.1.0-mvp] - 2026-12-24
 
 ### Added
+- **Media3 remote device volume (`RemoteMediaPlayer`):** Added `DeviceInfo.PLAYBACK_TYPE_REMOTE` (0–100) and `handleSetDeviceVolume` / `handleIncreaseDeviceVolume` / `handleDecreaseDeviceVolume` / `handleSetDeviceMuted` so OnePlus Watch 3 built-in Media Controls (Mode A) and Pixel 6 hardware volume keys control Mac volume directly.
 - **Repository & Documentation:** Monorepo layout, MIT license, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `SECURITY.md`, protocol spec (`docs/protocol.md`), 5 ADRs (`docs/decisions/`), integration guides (`docs/integrations/`), and `docs/INSTALL_TOMORROW_MORNING.md`.
 - **Protocol v1 Schemas (`protocol/schemas/`):** Language-independent JSON Schema Draft 2020-12 definitions for envelope, pairing/auth/capabilities, media, presentation, and system commands.
 - **macOS Companion (`macos/`):** Zero-dependency SwiftPM package (`MacMediaCore` + `MacMediaApp` + `MacMediaCoreTests`) with native menu-bar UI, `NWProtocolWebSocket` server (`:8787`), Bonjour advertisement (`_macmedia._tcp`), embedded zero-install Mobile Web Remote PWA (`:8788`), 6-digit pairing + SHA-256 token store, `media-control` CLI streaming adapter, direct Chrome YouTube/YouTube Music AppleScript/JS adapter, Spotify/Apple Music AppleScript adapter, CGEvent presentation adapter, system volume/lock adapter, Accessibility/Automation permission status, native QR generator, and Launch-at-Login (`SMAppService`).
