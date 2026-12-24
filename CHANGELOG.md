@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to MacMedia are documented in this file.
+
+## [0.1.0-mvp] - 2026-12-24
+
+### Added
+- **Repository & Documentation:** Monorepo layout, MIT license, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `SECURITY.md`, protocol spec (`docs/protocol.md`), 5 ADRs (`docs/decisions/`), integration guides (`docs/integrations/`), and `docs/INSTALL_TOMORROW_MORNING.md`.
+- **Protocol v1 Schemas (`protocol/schemas/`):** Language-independent JSON Schema Draft 2020-12 definitions for envelope, pairing/auth/capabilities, media, presentation, and system commands.
+- **macOS Companion (`macos/`):** Zero-dependency SwiftPM package (`MacMediaCore` + `MacMediaApp` + `MacMediaCoreTests`) with native menu-bar UI, `NWProtocolWebSocket` server (`:8787`), Bonjour advertisement (`_macmedia._tcp`), embedded zero-install Mobile Web Remote PWA (`:8788`), 6-digit pairing + SHA-256 token store, `media-control` CLI streaming adapter, direct Chrome YouTube/YouTube Music AppleScript/JS adapter, Spotify/Apple Music AppleScript adapter, CGEvent presentation adapter, system volume/lock adapter, Accessibility/Automation permission status, native QR generator, and Launch-at-Login (`SMAppService`).
+- **Android & Wear OS (`android/`):** Multi-module Gradle Kotlin project (`:shared-protocol`, `:app`, `:wear`) with verified Maven coordinates (AGP 8.13.2, Gradle 8.14.9, Kotlin 2.2.21, Compose BOM 2025.10.00, Media3 1.8.0, Wear Compose 1.5.2), `NsdManager` discovery, QR pairing, OkHttp WebSocket client with auto-reconnect, DataStore persistence, Media3 `SimpleBasePlayer` + `MacMediaSessionService` (for Pixel 6 lock-screen + OnePlus Watch 3 Mode A native media controls), Wear OS Data Layer relay, and dedicated Compose for Wear OS app (Mode B).
+- **Tooling & CI (`scripts/`, `.github/workflows/`):** One-command `scripts/install-mac.sh`, `scripts/build-macos.sh`, `scripts/uninstall-mac.sh`, `scripts/install-android-adb.sh`, zero-dependency Python mock server (`scripts/mock_mac_server.py`), automated E2E protocol verifier (`scripts/test_protocol.py`), and GitHub Actions workflows for macOS, Android/Wear, and protocol tests.
+
+### Notes
+- Linux build environment lacked Xcode/Swift and JDK/Android SDK, so native Swift and Gradle compilations are validated by CI / tomorrow morning on the user's MacBook and Android Studio. Protocol schemas, Web Remote JS, XML resources, and live WebSocket E2E protocol flows were executed and verified locally on Linux.

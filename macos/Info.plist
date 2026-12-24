@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>MacMediaApp</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.macmedia.macos</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>MacMedia</string>
+    <key>CFBundleDisplayName</key>
+    <string>MacMedia</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>MacMedia advertises a local WebSocket service so your Android phone and smartwatch can discover and control media and presentations on this Mac.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_macmedia._tcp</string>
+    </array>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>MacMedia optionally communicates with Google Chrome, Spotify, Apple Music, Keynote, and PowerPoint to read track details and control playback or slides.</string>
+</dict>
+</plist>

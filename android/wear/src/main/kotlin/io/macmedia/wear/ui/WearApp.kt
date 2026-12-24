@@ -1,0 +1,211 @@
+package io.macmedia.wear.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.material.Button
+import androidx.wear.compose.material.ButtonDefaults
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.Icon
+import androidx.wear.compose.material.MaterialTheme
+import androidx.wear.compose.material.Text
+import androidx.wear.compose.material.TimeText
+import io.macmedia.protocol.WearPaths
+import io.macmedia.wear.WearBridgeClient
+import io.macmedia.wear.WearStateStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun WearApp(bridge: WearBridgeClient) {
+    val state by WearStateStore.state.collectAsState()
+    val pagerState = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+
+    LaunchedEffect(Unit) {
+        bridge.requestRefresh()
+    }
+
+    MaterialTheme {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            TimeText()
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                if (page == 0) {
+                    // Page 1: Media controls (YouTube Chrome / Spotify / Music)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        Text(
+                            text = if (state.connected) state.title else "Open Phone App",
+                            style = MaterialTheme.typography.title3,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = state.appName.ifBlank { state.serverName },
+                            style = MaterialTheme.typography.caption2,
+                            color = Color.LightGray,
+                            maxLines = 1
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "PREVIOUS_TRACK") }
+                                },
+                                colors = ButtonDefaults.secondaryButtonColors(),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Default.SkipPrevious, contentDescription = "Prev")
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "PLAY_PAUSE") }
+                                },
+                                modifier = Modifier.size(52.dp)
+                            ) {
+                                Icon(
+                                    if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Play/Pause"
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "NEXT_TRACK") }
+                                },
+                                colors = ButtonDefaults.secondaryButtonColors(),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Default.SkipNext, contentDescription = "Next")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = { scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "VOLUME_DOWN") } },
+                                colors = ButtonDefaults.secondaryButtonColors(),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.VolumeDown, contentDescription = "Vol down", modifier = Modifier.size(18.dp))
+                            }
+                            Button(
+                                onClick = { scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "VOLUME_UP") } },
+                                colors = ButtonDefaults.secondaryButtonColors(),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.VolumeUp, contentDescription = "Vol up", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                } else {
+                    // Page 2: Presentation controls + live timer
+                    var running by remember { mutableStateOf(false) }
+                    var elapsed by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(running) {
+                        while (running) {
+                            delay(1000L)
+                            elapsed++
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        Text(
+                            text = "%02d:%02d".format(elapsed / 60, elapsed % 60),
+                            style = MaterialTheme.typography.title2
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "PREV_SLIDE") }
+                                },
+                                colors = ButtonDefaults.secondaryButtonColors(),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Text("←")
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "NEXT_SLIDE") }
+                                },
+                                modifier = Modifier.size(60.dp)
+                            ) {
+                                Text("→")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip(
+                                onClick = { running = !running },
+                                label = { Text(if (running) "Pause" else "Timer", maxLines = 1) }
+                            )
+                            Chip(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "BLACK_SCREEN") }
+                                },
+                                label = { Text("Black", maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macmedia.local/schemas/system.schema.json",
+  "title": "MacMedia System & Future Computer Remote Payloads",
+  "type": "object",
+  "$defs": {
+    "systemCommand": {
+      "type": "object",
+      "required": ["action"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "SET_VOLUME",
+            "VOLUME_UP",
+            "VOLUME_DOWN",
+            "TOGGLE_MUTE",
+            "LOCK_SCREEN",
+            "SLEEP_DISPLAY",
+            "PRESS_KEY"
+          ]
+        },
+        "volume": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "key": { "type": ["string", "null"] },
+        "modifiers": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["cmd", "ctrl", "alt", "shift"] }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

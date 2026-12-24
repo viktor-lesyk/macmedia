@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macmedia.local/schemas/envelope.schema.json",
+  "title": "MacMedia Protocol v1 Envelope",
+  "description": "Top-level WebSocket JSON message envelope shared by macOS, Android, Wear OS relay, and Web Remote clients.",
+  "type": "object",
+  "required": ["v", "id", "kind", "type", "ts"],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1,
+      "description": "Protocol version."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unique message/request identifier (UUID recommended)."
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["command", "response", "event", "heartbeat", "error"],
+      "description": "Message category."
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+      "description": "Namespaced message type, e.g. media.command, auth.pair, presentation.command, media.state."
+    },
+    "ts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch milliseconds when message was created."
+    },
+    "replyTo": {
+      "type": ["string", "null"],
+      "description": "For response/error messages, mirrors the originating request id."
+    },
+    "status": {
+      "type": ["string", "null"],
+      "enum": ["ok", "error", null],
+      "description": "Response outcome status."
+    },
+    "payload": {
+      "type": "object",
+      "description": "Type-specific JSON payload."
+    },
+    "error": {
+      "type": ["object", "null"],
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "UNSUPPORTED_VERSION",
+            "UNAUTHORIZED",
+            "PAIRING_CODE_INVALID",
+            "PAIRING_CODE_EXPIRED",
+            "INVALID_MESSAGE",
+            "UNKNOWN_COMMAND",
+            "PERMISSION_REQUIRED",
+            "ADAPTER_UNAVAILABLE",
+            "SOURCE_NOT_FOUND",
+            "RATE_LIMITED",
+            "INTERNAL_ERROR"
+          ]
+        },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "hint": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "response" } } },
+      "then": { "required": ["replyTo", "status"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "error" } } },
+      "then": { "required": ["error"] }
+    }
+  ],
+  "additionalProperties": false
+}

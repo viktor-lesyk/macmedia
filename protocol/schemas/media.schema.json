@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macmedia.local/schemas/media.schema.json",
+  "title": "MacMedia Media Payloads",
+  "type": "object",
+  "$defs": {
+    "mediaCommand": {
+      "type": "object",
+      "required": ["action"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "PLAY",
+            "PAUSE",
+            "PLAY_PAUSE",
+            "STOP",
+            "NEXT_TRACK",
+            "PREVIOUS_TRACK",
+            "SEEK_FORWARD",
+            "SEEK_BACKWARD",
+            "SEEK_TO",
+            "SET_VOLUME",
+            "VOLUME_UP",
+            "VOLUME_DOWN",
+            "TOGGLE_MUTE",
+            "SELECT_SOURCE",
+            "REFRESH"
+          ]
+        },
+        "sourceId": { "type": ["string", "null"] },
+        "positionMs": { "type": ["integer", "null"], "minimum": 0 },
+        "deltaMs": { "type": ["integer", "null"] },
+        "volume": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 }
+      },
+      "additionalProperties": false
+    },
+    "mediaSource": {
+      "type": "object",
+      "required": ["id", "appName", "title", "state", "capabilities"],
+      "properties": {
+        "id": { "type": "string" },
+        "adapterId": { "type": "string" },
+        "appName": { "type": "string" },
+        "bundleId": { "type": ["string", "null"] },
+        "tabUrl": { "type": ["string", "null"] },
+        "title": { "type": "string" },
+        "artist": { "type": ["string", "null"] },
+        "album": { "type": ["string", "null"] },
+        "artworkBase64": { "type": ["string", "null"] },
+        "artworkMimeType": { "type": ["string", "null"] },
+        "state": {
+          "type": "string",
+          "enum": ["playing", "paused", "stopped", "unknown"]
+        },
+        "positionMs": { "type": ["integer", "null"], "minimum": 0 },
+        "durationMs": { "type": ["integer", "null"], "minimum": 0 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "mediaStateEvent": {
+      "type": "object",
+      "required": ["sources", "systemVolume", "muted"],
+      "properties": {
+        "activeSourceId": { "type": ["string", "null"] },
+        "selectedSourceId": { "type": ["string", "null"] },
+        "systemVolume": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "muted": { "type": "boolean" },
+        "sources": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/mediaSource" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macmedia.local/schemas/pairing.schema.json",
+  "title": "MacMedia Authentication, Pairing & Capabilities Payloads",
+  "type": "object",
+  "$defs": {
+    "helloPayload": {
+      "type": "object",
+      "required": ["protocolVersions", "clientName", "clientType"],
+      "properties": {
+        "protocolVersions": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 1
+        },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientType": { "type": "string", "enum": ["android", "wear", "web", "cli", "test"] },
+        "appVersion": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "pairRequestPayload": {
+      "type": "object",
+      "required": ["code", "deviceName", "deviceType"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[0-9]{6}$" },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "deviceType": { "type": "string", "enum": ["android", "wear", "web", "cli", "test"] }
+      },
+      "additionalProperties": false
+    },
+    "pairResponsePayload": {
+      "type": "object",
+      "required": ["deviceId", "token", "serverName", "serverVersion", "protocolVersion"],
+      "properties": {
+        "deviceId": { "type": "string" },
+        "token": { "type": "string", "minLength": 32 },
+        "serverName": { "type": "string" },
+        "serverVersion": { "type": "string" },
+        "protocolVersion": { "type": "integer", "const": 1 }
+      },
+      "additionalProperties": false
+    },
+    "authRequestPayload": {
+      "type": "object",
+      "required": ["token"],
+      "properties": {
+        "token": { "type": "string", "minLength": 16 },
+        "deviceName": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "capabilitiesPayload": {
+      "type": "object",
+      "required": ["serverName", "serverVersion", "osVersion", "protocolVersion", "mediaAdapters", "presentationAdapters", "systemCapabilities", "permissions"],
+      "properties": {
+        "serverName": { "type": "string" },
+        "serverVersion": { "type": "string" },
+        "osVersion": { "type": "string" },
+        "protocolVersion": { "type": "integer" },
+        "mediaAdapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "available", "capabilities"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "available": { "type": "boolean" },
+              "capabilities": { "type": "array", "items": { "type": "string" } },
+              "note": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "presentationAdapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "available", "capabilities"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "available": { "type": "boolean" },
+              "capabilities": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "systemCapabilities": { "type": "array", "items": { "type": "string" } },
+        "permissions": {
+          "type": "object",
+          "required": ["accessibility", "chromeJavaScript"],
+          "properties": {
+            "accessibility": { "type": "boolean" },
+            "chromeJavaScript": { "type": "boolean" },
+            "mediaControlCli": { "type": "boolean" },
+            "automation": { "type": ["boolean", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

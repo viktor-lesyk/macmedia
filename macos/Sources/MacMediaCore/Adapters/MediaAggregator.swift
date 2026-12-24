@@ -1,0 +1,195 @@
+import Foundation
+
+/// Coordinates all media adapters, maintains active/selected source state,
+/// and throttles rapid event broadcasts.
+public final class MediaAggregator: @unchecked Sendable {
+    public let mediaControl: MediaControlAdapter
+    public let chromeYouTube: ChromeYouTubeAdapter
+    public let nativeMusic: AppleMusicSpotifyAdapter
+    public let system: SystemAdapter
+
+    private let lock = NSLock()
+    private var selectedSourceId: String?
+    private var onStateChanged: ((MediaStateSnapshot) -> Void)?
+    private var lastEmit: Date = .distantPast
+
+    public init(
+        mediaControl: MediaControlAdapter = MediaControlAdapter(),
+        chromeYouTube: ChromeYouTubeAdapter = ChromeYouTubeAdapter(),
+        nativeMusic: AppleMusicSpotifyAdapter = AppleMusicSpotifyAdapter(),
+        system: SystemAdapter = SystemAdapter()
+    ) {
+        self.mediaControl = mediaControl
+        self.chromeYouTube = chromeYouTube
+        self.nativeMusic = nativeMusic
+        self.system = system
+
+        self.mediaControl.setOnChange { [weak self] in
+            self?.emitIfDue(force: false)
+        }
+    }
+
+    public func setOnStateChanged(_ handler: @escaping (MediaStateSnapshot) -> Void) {
+        lock.lock()
+        onStateChanged = handler
+        lock.unlock()
+    }
+
+    public func start() {
+        mediaControl.refreshBinary()
+        mediaControl.startStreaming()
+    }
+
+    public func stop() {
+        mediaControl.stopStreaming()
+    }
+
+    public func adapterCapabilities() -> [AdapterCapabilityInfo] {
+        [
+            mediaControl.capabilityInfo(),
+            chromeYouTube.capabilityInfo(),
+            nativeMusic.capabilityInfo()
+        ]
+    }
+
+    public func currentSnapshot() -> MediaStateSnapshot {
+        var sources: [MediaSourceSnapshot] = []
+        sources.append(contentsOf: mediaControl.fetchSources())
+        sources.append(contentsOf: chromeYouTube.fetchSources())
+
+        // Avoid duplicate Spotify/Music entries when media-control already lists them.
+        let existingBundles = Set(sources.compactMap { $0.bundleId })
+        for native in nativeMusic.fetchSources() {
+            if let bid = native.bundleId, !existingBundles.contains(bid) {
+                sources.append(native)
+            }
+        }
+
+        let vol = system.volumeState()
+
+        lock.lock()
+        let selected = selectedSourceId
+        lock.unlock()
+
+        let activeId: String?
+        if let selected, sources.contains(where: { $0.id == selected }) {
+            activeId = selected
+        } else if let playing = sources.first(where: { $0.state == .playing }) {
+            activeId = playing.id
+        } else {
+            activeId = sources.first?.id
+        }
+
+        return MediaStateSnapshot(
+            activeSourceId: activeId,
+            selectedSourceId: selected,
+            systemVolume: vol.volume,
+            muted: vol.muted,
+            sources: sources
+        )
+    }
+
+    public func execute(_ command: MediaCommandRequest) -> Result<MediaStateSnapshot, AdapterError> {
+        switch command.action {
+        case "SELECT_SOURCE":
+            lock.lock()
+            selectedSourceId = command.sourceId
+            lock.unlock()
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+
+        case "SET_VOLUME":
+            guard let v = command.volume else { return .failure(.unsupported("volume required")) }
+            if let src = command.sourceId, src.hasPrefix("chrome_yt:") {
+                if case .failure(let err) = chromeYouTube.execute(command, targetSourceId: src) {
+                    return .failure(err)
+                }
+            } else if case .failure(let err) = system.setVolume(v) {
+                return .failure(err)
+            }
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+
+        case "VOLUME_UP":
+            if case .failure(let err) = system.adjustVolume(delta: 6) { return .failure(err) }
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+
+        case "VOLUME_DOWN":
+            if case .failure(let err) = system.adjustVolume(delta: -6) { return .failure(err) }
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+
+        case "TOGGLE_MUTE":
+            if case .failure(let err) = system.toggleMute() { return .failure(err) }
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+
+        case "REFRESH":
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+
+        default:
+            break
+        }
+
+        lock.lock()
+        let targetId = command.sourceId ?? selectedSourceId
+        lock.unlock()
+
+        let result: Result<Void, AdapterError>
+        if let targetId, targetId.hasPrefix("chrome_yt:") {
+            result = chromeYouTube.execute(command, targetSourceId: targetId)
+        } else if let targetId, targetId.hasPrefix("native:") {
+            result = nativeMusic.execute(command, targetSourceId: targetId)
+        } else if mediaControl.isAvailable {
+            let primary = mediaControl.execute(command, targetSourceId: targetId)
+            if case .success = primary {
+                result = primary
+            } else if chromeYouTube.isAvailable {
+                result = chromeYouTube.execute(command, targetSourceId: nil)
+            } else {
+                result = primary
+            }
+        } else if chromeYouTube.isAvailable {
+            result = chromeYouTube.execute(command, targetSourceId: nil)
+        } else {
+            // Final blind fallback: send macOS space / arrow? No, fail honestly so UI shows clear hint.
+            result = .failure(.unavailable("No media adapter available. Install media-control via Homebrew or enable Chrome Apple Events JS."))
+        }
+
+        switch result {
+        case .success:
+            Thread.sleep(forTimeInterval: 0.08)
+            let snap = currentSnapshot()
+            emitIfDue(force: true)
+            return .success(snap)
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    public func emitIfDue(force: Bool) {
+        lock.lock()
+        let now = Date()
+        if !force && now.timeIntervalSince(lastEmit) < 0.25 {
+            lock.unlock()
+            return
+        }
+        lastEmit = now
+        let handler = onStateChanged
+        lock.unlock()
+
+        guard let handler else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            handler(self.currentSnapshot())
+        }
+    }
+}

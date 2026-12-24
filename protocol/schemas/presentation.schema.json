@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macmedia.local/schemas/presentation.schema.json",
+  "title": "MacMedia Presentation Payloads",
+  "type": "object",
+  "$defs": {
+    "presentationCommand": {
+      "type": "object",
+      "required": ["action"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "NEXT_SLIDE",
+            "PREV_SLIDE",
+            "START",
+            "END",
+            "BLACK_SCREEN",
+            "WHITE_SCREEN",
+            "PAUSE_RESUME",
+            "FIRST_SLIDE",
+            "LAST_SLIDE",
+            "GOTO_SLIDE",
+            "CUSTOM_SHORTCUT"
+          ]
+        },
+        "adapterId": { "type": ["string", "null"] },
+        "slideNumber": { "type": ["integer", "null"], "minimum": 1 },
+        "shortcut": {
+          "type": ["object", "null"],
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string" },
+            "modifiers": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["cmd", "ctrl", "alt", "shift"] }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "presentationStateEvent": {
+      "type": "object",
+      "required": ["activeApp", "adapterId", "capabilities"],
+      "properties": {
+        "activeApp": { "type": ["string", "null"] },
+        "activeTitle": { "type": ["string", "null"] },
+        "adapterId": { "type": "string" },
+        "inSlideshow": { "type": ["boolean", "null"] },
+        "currentSlide": { "type": ["integer", "null"], "minimum": 1 },
+        "totalSlides": { "type": ["integer", "null"], "minimum": 1 },
+        "capabilities": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

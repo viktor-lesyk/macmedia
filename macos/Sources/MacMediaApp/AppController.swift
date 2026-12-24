@@ -1,0 +1,171 @@
+import Foundation
+import AppKit
+import SwiftUI
+import MacMediaCore
+
+@MainActor
+public final class AppController: ObservableObject {
+    @Published public var isRunning: Bool = false
+    @Published public var connectedClients: Int = 0
+    @Published public var pairingCode: String = "------"
+    @Published public var pairingExpiresAt: Date = Date()
+    @Published public var pairedDevices: [PairedDevice] = []
+    @Published public var interfaces: [(label: String, address: String)] = []
+    @Published public var selectedAddress: String = "127.0.0.1"
+    @Published public var permissions: PermissionSnapshot = PermissionSnapshot(accessibility: false, chromeJavaScript: false, mediaControlCli: false)
+    @Published public var activeTrackSummary: String = "No active media"
+    @Published public var logs: [String] = []
+
+    public let loginItem = LoginItemManager()
+    public let serverName: String
+    public let wsPort: UInt16 = MacMediaProtocol.defaultWebSocketPort
+    public let httpPort: UInt16 = MacMediaProtocol.defaultHTTPPort
+
+    private let deviceStore: DeviceStore
+    private let media: MediaAggregator
+    private let presentation: PresentationAdapter
+    private let system: SystemAdapter
+    private var router: CommandRouter?
+    private var server: NetworkServer?
+
+    public init() {
+        self.serverName = Host.current().localizedName ?? "MacBook"
+        self.deviceStore = DeviceStore()
+        self.media = MediaAggregator()
+        self.presentation = PresentationAdapter()
+        self.system = SystemAdapter()
+
+        let builtRouter = CommandRouter(
+            serverName: serverName,
+            deviceStore: deviceStore,
+            media: media,
+            presentation: presentation,
+            system: system,
+            permissionsProvider: { [media] in
+                PermissionsManager.snapshot(
+                    mediaControlAvailable: media.mediaControl.isAvailable,
+                    chromeJsEnabled: media.chromeYouTube.isJavaScriptFromAppleEventsEnabled
+                )
+            },
+            onDevicesChanged: { [weak self] in
+                Task { @MainActor in self?.refreshState() }
+            }
+        )
+        self.router = builtRouter
+
+        self.server = NetworkServer(
+            serviceName: serverName,
+            wsPort: wsPort,
+            httpPort: httpPort,
+            router: builtRouter,
+            onLog: { [weak self] line in
+                Task { @MainActor in self?.appendLog(line) }
+            },
+            onClientCountChanged: { [weak self] count in
+                Task { @MainActor in self?.connectedClients = count }
+            }
+        )
+
+        media.setOnStateChanged { [weak self] snap in
+            guard let self else { return }
+            if let obj = try? snap.toJSONObject() {
+                self.server?.broadcast(event: .event(type: "media.state", payload: obj))
+            }
+            Task { @MainActor in
+                if let active = snap.sources.first(where: { $0.id == snap.activeSourceId }) ?? snap.sources.first {
+                    let icon = active.state == .playing ? "▶" : "⏸"
+                    self.activeTrackSummary = "\(icon) \(active.appName): \(active.title)"
+                } else {
+                    self.activeTrackSummary = "No active media"
+                }
+            }
+        }
+
+        refreshInterfaces()
+        refreshState()
+        startServer()
+    }
+
+    public func startServer() {
+        media.start()
+        server?.start()
+        isRunning = true
+        appendLog("MacMedia v\(MacMediaProtocol.serverVersion) started")
+    }
+
+    public func stopServer() {
+        server?.stop()
+        media.stop()
+        isRunning = false
+        appendLog("MacMedia stopped")
+    }
+
+    public func rotatePairingCode() {
+        let next = deviceStore.rotatePairingCode()
+        pairingCode = next.code
+        pairingExpiresAt = next.expiresAt
+        appendLog("Generated new pairing code")
+    }
+
+    public func revokeDevice(_ id: String) {
+        if deviceStore.revoke(deviceId: id) {
+            server?.disconnectDevice(deviceId: id)
+            appendLog("Revoked device \(id.prefix(8))")
+            refreshState()
+        }
+    }
+
+    public func refreshInterfaces() {
+        let list = NetworkServer.localIPv4Addresses()
+        interfaces = list
+        if !list.contains(where: { $0.address == selectedAddress }), let first = list.first {
+            selectedAddress = first.address
+        }
+    }
+
+    public func refreshState() {
+        let code = deviceStore.currentPairingCode()
+        pairingCode = code.code
+        pairingExpiresAt = code.expiresAt
+        pairedDevices = deviceStore.listDevices()
+        permissions = PermissionsManager.snapshot(
+            mediaControlAvailable: media.mediaControl.isAvailable,
+            chromeJsEnabled: media.chromeYouTube.isJavaScriptFromAppleEventsEnabled
+        )
+    }
+
+    public func androidPairingURI() -> String {
+        let encodedName = serverName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Mac"
+        return "macmedia://pair?host=\(selectedAddress)&port=\(wsPort)&httpPort=\(httpPort)&code=\(pairingCode)&name=\(encodedName)&v=\(MacMediaProtocol.version)"
+    }
+
+    public func webRemoteURL() -> String {
+        "http://\(selectedAddress):\(httpPort)/?code=\(pairingCode)&wsPort=\(wsPort)"
+    }
+
+    public func copyToClipboard(_ value: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        appendLog("Copied URL to clipboard")
+    }
+
+    public func requestAccessibilityPrompt() {
+        _ = PermissionsManager.isAccessibilityTrusted(prompt: true)
+        PermissionsManager.openAccessibilitySettings()
+        refreshState()
+    }
+
+    public func appendLog(_ line: String) {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm:ss"
+        logs.append("[\(df.string(from: Date()))] \(line)")
+        if logs.count > 40 {
+            logs.removeFirst(logs.count - 40)
+        }
+    }
+
+    public func quit() {
+        stopServer()
+        NSApplication.shared.terminate(nil)
+    }
+}

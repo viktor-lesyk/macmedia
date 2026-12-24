@@ -1,0 +1,230 @@
+package io.macmedia.app.data
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.google.android.gms.wearable.Wearable
+import io.macmedia.app.media.MacMediaSessionService
+import io.macmedia.protocol.Envelope
+import io.macmedia.protocol.EnvelopeFactory
+import io.macmedia.protocol.MacMediaJson
+import io.macmedia.protocol.MediaCommandPayload
+import io.macmedia.protocol.MediaStatePayload
+import io.macmedia.protocol.PairSuccessPayload
+import io.macmedia.protocol.PresentationCommandPayload
+import io.macmedia.protocol.PresentationStatePayload
+import io.macmedia.protocol.SystemCommandPayload
+import io.macmedia.protocol.WearCompactState
+import io.macmedia.protocol.WearPaths
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.decodeFromJsonElement
+
+class RemoteRepository(
+    private val context: Context
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val prefs = ConnectionPreferences(context)
+    val discovery = MacDiscovery(context)
+    private val wsClient = MacWebSocketClient(scope)
+
+    val status: StateFlow<ConnectionStatus> = wsClient.status
+
+    private val _saved = MutableStateFlow(SavedConnection())
+    val saved: StateFlow<SavedConnection> = _saved.asStateFlow()
+
+    private val _mediaState = MutableStateFlow(MediaStatePayload())
+    val mediaState: StateFlow<MediaStatePayload> = _mediaState.asStateFlow()
+
+    private val _presentationState = MutableStateFlow(PresentationStatePayload())
+    val presentationState: StateFlow<PresentationStatePayload> = _presentationState.asStateFlow()
+
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private var pendingHost: String = ""
+    private var pendingPort: Int = 8787
+    private var pendingHttpPort: Int = 8788
+
+    init {
+        scope.launch {
+            prefs.savedConnection.collect { conn ->
+                _saved.value = conn
+            }
+        }
+        scope.launch {
+            wsClient.incoming.collect { handleIncoming(it) }
+        }
+        scope.launch {
+            val initial = prefs.savedConnection.first()
+            if (initial.isPaired) {
+                pendingHost = initial.host
+                pendingPort = initial.port
+                pendingHttpPort = initial.httpPort
+                wsClient.connectWithToken(initial.host, initial.port, initial.token)
+            }
+        }
+        discovery.start()
+    }
+
+    fun pairWithCode(host: String, port: Int, httpPort: Int, code: String) {
+        _lastError.value = null
+        pendingHost = host.trim()
+        pendingPort = port
+        pendingHttpPort = httpPort
+        wsClient.connectAndPair(pendingHost, pendingPort, code.trim())
+    }
+
+    fun reconnectSaved() {
+        val current = _saved.value
+        if (current.isPaired) {
+            pendingHost = current.host
+            pendingPort = current.port
+            pendingHttpPort = current.httpPort
+            wsClient.connectWithToken(current.host, current.port, current.token)
+        }
+    }
+
+    fun disconnectAndForget() {
+        wsClient.disconnect()
+        scope.launch {
+            prefs.clearPairing()
+            pushStateToWatch()
+        }
+    }
+
+    fun clearError() {
+        _lastError.value = null
+    }
+
+    fun sendMediaAction(
+        action: String,
+        sourceId: String? = null,
+        positionMs: Long? = null,
+        deltaMs: Long? = null,
+        volume: Int? = null
+    ) {
+        val targetSource = sourceId ?: _mediaState.value.selectedSourceId ?: _mediaState.value.activeSourceId
+        wsClient.send(
+            EnvelopeFactory.mediaCommand(
+                MediaCommandPayload(
+                    action = action,
+                    sourceId = if (action in listOf("REFRESH", "TOGGLE_MUTE")) null else targetSource,
+                    positionMs = positionMs,
+                    deltaMs = deltaMs,
+                    volume = volume
+                )
+            )
+        )
+    }
+
+    fun sendPresentationAction(action: String) {
+        wsClient.send(EnvelopeFactory.presentationCommand(PresentationCommandPayload(action = action)))
+    }
+
+    fun sendSystemAction(action: String, volume: Int? = null, key: String? = null) {
+        wsClient.send(EnvelopeFactory.systemCommand(SystemCommandPayload(action = action, volume = volume, key = key)))
+    }
+
+    fun setVolumeKeysForSlides(enabled: Boolean) {
+        scope.launch { prefs.setVolumeKeysForSlides(enabled) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        scope.launch { prefs.setHapticsEnabled(enabled) }
+    }
+
+    private suspend fun handleIncoming(env: Envelope) {
+        when {
+            env.type == "auth.pair" && env.status == "ok" && env.payload != null -> {
+                val res = runCatching { MacMediaJson.decodeFromJsonElement<PairSuccessPayload>(env.payload!!) }.getOrNull()
+                if (res != null) {
+                    prefs.savePairedHost(
+                        host = pendingHost,
+                        port = pendingPort,
+                        httpPort = pendingHttpPort,
+                        serverName = res.serverName,
+                        deviceId = res.deviceId,
+                        token = res.token
+                    )
+                    wsClient.setAuthenticated(res.token)
+                    _lastError.value = null
+                    ensureMediaSessionService()
+                    pushStateToWatch()
+                }
+            }
+            env.type == "auth.authenticate" && env.status == "ok" -> {
+                wsClient.setAuthenticated(null)
+                _lastError.value = null
+                ensureMediaSessionService()
+                pushStateToWatch()
+            }
+            env.type == "media.state" && env.payload != null -> {
+                runCatching { MacMediaJson.decodeFromJsonElement<MediaStatePayload>(env.payload!!) }
+                    .onSuccess {
+                        _mediaState.value = it
+                        if (it.sources.isNotEmpty()) {
+                            ensureMediaSessionService()
+                        }
+                        pushStateToWatch()
+                    }
+            }
+            env.type == "presentation.state" && env.payload != null -> {
+                runCatching { MacMediaJson.decodeFromJsonElement<PresentationStatePayload>(env.payload!!) }
+                    .onSuccess {
+                        _presentationState.value = it
+                        pushStateToWatch()
+                    }
+            }
+            env.kind == "error" -> {
+                val msg = env.error?.message ?: "Unknown error"
+                _lastError.value = msg
+                if (env.error?.code == "UNAUTHORIZED") {
+                    prefs.clearPairing()
+                    wsClient.markPairRequired()
+                    pushStateToWatch()
+                }
+            }
+        }
+    }
+
+    private fun ensureMediaSessionService() {
+        runCatching {
+            val intent = Intent(context, MacMediaSessionService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+    }
+
+    suspend fun pushStateToWatch() {
+        val current = _mediaState.value.currentSource()
+        val compact = WearCompactState(
+            connected = status.value == ConnectionStatus.AUTHENTICATED,
+            serverName = _saved.value.serverName.ifBlank { "Mac" },
+            title = current?.title ?: "Nothing playing",
+            artist = current?.artist ?: "",
+            appName = current?.appName ?: "",
+            isPlaying = current?.state == "playing",
+            systemVolume = _mediaState.value.systemVolume,
+            activePresentationApp = _presentationState.value.activeApp ?: ""
+        )
+        val bytes = MacMediaJson.encodeToString(WearCompactState.serializer(), compact).encodeToByteArray()
+        runCatching {
+            val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+            val msgClient = Wearable.getMessageClient(context)
+            nodes.forEach { node ->
+                msgClient.sendMessage(node.id, WearPaths.STATE_UPDATE, bytes).await()
+            }
+        }
+    }
+}

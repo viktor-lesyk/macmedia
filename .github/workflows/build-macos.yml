@@ -1,0 +1,27 @@
+name: Build macOS App
+
+on:
+  push:
+    paths: ["macos/**", "scripts/**", ".github/workflows/build-macos.yml"]
+  pull_request:
+    paths: ["macos/**", "scripts/**"]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift unit tests
+        working-directory: macos
+        run: swift test
+      - name: Build MacMedia.app bundle
+        run: |
+          chmod +x scripts/build-macos.sh
+          ./scripts/build-macos.sh
+          zip -r macmedia-macos.zip macos/build/MacMedia.app
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macmedia-macos
+          path: macmedia-macos.zip
