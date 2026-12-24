@@ -11,17 +11,17 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-echo "==> Building MacMedia (Swift release)…"
+echo "==> Building MacMedia (Swift release)..."
 (cd "$MACOS_DIR" && swift build -c release)
 
-echo "==> Creating app bundle at $APP_BUNDLE…"
+echo "==> Creating app bundle at ${APP_BUNDLE}..."
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BUILD_OUT/MacMediaApp" "$APP_BUNDLE/Contents/MacOS/MacMediaApp"
 cp "$MACOS_DIR/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 chmod +x "$APP_BUNDLE/Contents/MacOS/MacMediaApp"
 
-echo "==> Ad-hoc code signing…"
+echo "==> Ad-hoc code signing..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 
-echo "==> Built successfully: $APP_BUNDLE"
+echo "==> Built successfully: ${APP_BUNDLE}"

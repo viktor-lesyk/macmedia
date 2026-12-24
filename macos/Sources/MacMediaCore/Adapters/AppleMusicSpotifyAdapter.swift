@@ -58,7 +58,7 @@ public final class AppleMusicSpotifyAdapter: MediaAdapter, @unchecked Sendable {
         guard parts.count >= 6 else { return nil }
         let state: MediaPlaybackState = parts[0].lowercased().contains("play") ? .playing : .paused
         let posSec = Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0
-        var durRaw = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
+        let durRaw = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
         // Spotify reports duration in ms; Apple Music reports seconds.
         let durMs: Int64 = appName == "Spotify" ? Int64(durRaw) : Int64(durRaw * 1000)
 

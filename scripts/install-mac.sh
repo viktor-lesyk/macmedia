@@ -10,33 +10,33 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-echo "==> Checking Xcode Command Line Tools (swift)…"
+echo "==> Checking Xcode Command Line Tools (swift)..."
 if ! command -v swift >/dev/null 2>&1; then
-  echo "Swift toolchain not found. Triggering xcode-select --install…"
+  echo "Swift toolchain not found. Triggering xcode-select --install..."
   xcode-select --install || true
   echo "Re-run ./scripts/install-mac.sh once Command Line Tools finish installing."
   exit 1
 fi
 
-echo "==> Checking media-control CLI (recommended for Chrome YouTube on macOS 15.4+/Tahoe)…"
+echo "==> Checking media-control CLI (recommended for Chrome YouTube on macOS 15.4+/Tahoe)..."
 if command -v media-control >/dev/null 2>&1; then
   echo "    media-control already installed: $(command -v media-control)"
 elif command -v brew >/dev/null 2>&1; then
-  echo "    Installing media-control via Homebrew…"
+  echo "    Installing media-control via Homebrew..."
   brew install media-control || echo "    Warning: brew install media-control failed; Chrome AppleScript fallback still available."
 else
   echo "    Homebrew not found. Optional: install Homebrew then run 'brew install media-control' for best YouTube/Chrome metadata."
 fi
 
-echo "==> Building MacMedia.app…"
+echo "==> Building MacMedia.app..."
 "$ROOT_DIR/scripts/build-macos.sh"
 
-echo "==> Installing to $APP_DST…"
+echo "==> Installing to ${APP_DST}..."
 pkill -x MacMediaApp 2>/dev/null || true
 rm -rf "$APP_DST"
 cp -R "$APP_SRC" "$APP_DST"
 
-echo "==> Launching MacMedia…"
+echo "==> Launching MacMedia..."
 open "$APP_DST"
 
 cat <<'EOF'

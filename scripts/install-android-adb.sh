@@ -17,7 +17,7 @@ fi
 echo "==> Connected ADB devices:"
 adb devices -l
 
-echo "==> Installing phone APK ($PHONE_APK)…"
+echo "==> Installing phone APK (${PHONE_APK})..."
 adb install -r "$PHONE_APK"
 
 if [[ -n "$WEAR_APK" ]]; then
