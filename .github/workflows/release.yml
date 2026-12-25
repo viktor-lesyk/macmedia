@@ -56,10 +56,15 @@ jobs:
             security create-keychain -p "$KC_PASS" "$KC"
             security set-keychain-settings -lut 21600 "$KC"
             security unlock-keychain -p "$KC_PASS" "$KC"
+            security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+            security default-keychain -d user -s "$KC"
             security import "$RUNNER_TEMP/macmedia.p12" -k "$KC" -P "$CERT_PASS" -T /usr/bin/codesign
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC"
+            SHA1="$(security find-identity -p codesigning "$KC" | awk '/1\)/ {print $2; exit}')"
+            echo "Imported identities:"
+            security find-identity -p codesigning "$KC"
             echo "keychain=${KC}" >> "$GITHUB_OUTPUT"
-            echo "identity=${SIGN_ID}" >> "$GITHUB_OUTPUT"
+            echo "identity=${SHA1:-$SIGN_ID}" >> "$GITHUB_OUTPUT"
             rm -f "$RUNNER_TEMP/macmedia.p12"
           fi
       - name: Run Swift unit tests

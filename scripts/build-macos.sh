@@ -28,9 +28,9 @@ if [[ "$SIGN_ID" == "-" ]]; then
 else
   echo "==> Signing with stable identity: ${SIGN_ID}..."
   if [[ -n "${MACOS_KEYCHAIN_PATH:-}" ]]; then
-    codesign --force --deep --options runtime --keychain "$MACOS_KEYCHAIN_PATH" --sign "$SIGN_ID" "$APP_BUNDLE"
+    codesign --force --deep --keychain "$MACOS_KEYCHAIN_PATH" --sign "$SIGN_ID" "$APP_BUNDLE"
   else
-    codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_BUNDLE"
+    codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
   fi
 fi
 
