@@ -15,6 +15,11 @@ MacMedia supports Chrome media playback without forcing a custom browser extensi
 3. MacMedia immediately streams track title, channel/artist, thumbnail artwork, duration, and playback position to your Pixel 6 and Watch 3.
 4. Only turn on Chrome's **Allow JavaScript from Apple Events** if you also want to control a specific YouTube tab while another media app is active.
 
+## Verified behavior (`v0.1.1`)
+
+- Play/pause, seek ±10s, scrub, instant system volume (CoreAudio), and Next/Previous track verified live on **macOS 27.2.1** + **Pixel 6** + **OnePlus Watch 3**.
+- For **Next / Previous track**, `MediaAggregator` prefers direct Chrome tab targeting when Chrome Apple Events JS is enabled (matching active title → playing tab → first YouTube tab, checking visible & enabled `.next-button`/`.ytp-next-button`/`.previous-button`/`.ytp-prev-button`, with `Shift+N` / `Shift+P` fallback on `youtube.com`) because Chrome often ignores `media-control next-track` while exiting `0`.
+
 ## Limitations documented honestly
 
 - Chrome reports `duration` and `artwork` differently for live streams vs standard VODs (live streams omit or report 0 duration).
