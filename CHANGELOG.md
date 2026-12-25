@@ -4,6 +4,9 @@ All notable changes to MacMedia are documented in this file.
 
 ## [0.1.0-mvp] - 2026-12-24
 
+### Added
+- **In-app auto-updater (`UpdateManager`, `AppUpdater`, `release.yml`):** Added SemVer comparison + HTTPS GitHub-host validation on macOS and Android, automatic/manual update checks against GitHub Releases (supports both public repos with zero config and private repos via optional read-only token), atomic swap-and-relaunch installer on macOS, `FileProvider` APK installer on Android, consistent release-signing config for `:app` & `:wear`, `.github/workflows/release.yml`, `scripts/setup-android-signing.sh`, `scripts/release.sh`, and [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md).
+
 ### Fixed
 - **Pixel 6 / Watch 3 media notification (`MacMediaSessionService`):** Called `addSession(session)` on service creation, configured `DefaultMediaNotificationProvider` with dedicated monochrome vector icon (`ic_media_notification`), and bound via `MediaController.Builder` instead of raw `startForegroundService()` so the Media3 lock-screen/notification card and Wear OS Mode A controls appear reliably without `ForegroundServiceDidNotStartInTimeException`.
 - **Volume speed & slider jumping (`SystemAdapter`, `MediaAggregator`, `RemoteRepository`, `MediaScreen`):** Switched macOS volume/mute from slow `osascript` subprocesses (~200–300 ms each) to native **CoreAudio** (`<0.2 ms`, with `osascript` fallback), skipped redundant Chrome/Spotify AppleScript polling on volume changes, added local `volumeDraft` + 60 ms throttling + optimistic updates on Android so tapping `10 → 50` applies instantly in one tap.

@@ -1,8 +1,10 @@
 package io.macmedia.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProtocolModelsTest {
@@ -40,5 +42,19 @@ class ProtocolModelsTest {
         val decoded = MacMediaJson.decodeFromString(Envelope.serializer(), json)
         assertEquals("media.command", decoded.type)
         assertEquals(1, decoded.v)
+    }
+
+    @Test
+    fun comparesSemVerAndValidatesDownloadHosts() {
+        assertTrue(SemVer.parse("v0.2.0")!! > SemVer.parse("0.1.0-mvp")!!)
+        assertTrue(SemVer.parse("0.1.0")!! > SemVer.parse("0.1.0-mvp")!!)
+        assertTrue(SemVer.parse("2.0.0")!! > SemVer.parse("1.9.9")!!)
+        assertNull(SemVer.parse("invalid"))
+
+        assertTrue(SemVer.isAllowedDownloadUrl("https://github.com/viktor-lesyk/macmedia/releases/download/v0.2.0/macmedia-android.apk"))
+        assertTrue(SemVer.isAllowedDownloadUrl("https://api.github.com/repos/viktor-lesyk/macmedia/releases/assets/123"))
+        assertTrue(SemVer.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/file"))
+        assertFalse(SemVer.isAllowedDownloadUrl("http://github.com/file.apk"))
+        assertFalse(SemVer.isAllowedDownloadUrl("https://evil.example.com/file.apk"))
     }
 }

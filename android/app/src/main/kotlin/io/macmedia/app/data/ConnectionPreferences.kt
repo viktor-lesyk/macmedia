@@ -19,7 +19,9 @@ data class SavedConnection(
     val deviceId: String = "",
     val token: String = "",
     val volumeKeysForSlides: Boolean = true,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val updateRepo: String = "viktor-lesyk/macmedia",
+    val updateToken: String = ""
 ) {
     val isPaired: Boolean get() = host.isNotBlank() && token.isNotBlank()
 }
@@ -34,6 +36,8 @@ class ConnectionPreferences(private val context: Context) {
         val TOKEN = stringPreferencesKey("token")
         val VOLUME_KEYS_SLIDES = booleanPreferencesKey("volume_keys_slides")
         val HAPTICS = booleanPreferencesKey("haptics")
+        val UPDATE_REPO = stringPreferencesKey("update_repo")
+        val UPDATE_TOKEN = stringPreferencesKey("update_token")
     }
 
     val savedConnection: Flow<SavedConnection> = context.macMediaDataStore.data.map { prefs ->
@@ -45,7 +49,9 @@ class ConnectionPreferences(private val context: Context) {
             deviceId = prefs[Keys.DEVICE_ID] ?: "",
             token = prefs[Keys.TOKEN] ?: "",
             volumeKeysForSlides = prefs[Keys.VOLUME_KEYS_SLIDES] ?: true,
-            hapticsEnabled = prefs[Keys.HAPTICS] ?: true
+            hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
+            updateRepo = prefs[Keys.UPDATE_REPO] ?: "viktor-lesyk/macmedia",
+            updateToken = prefs[Keys.UPDATE_TOKEN] ?: ""
         )
     }
 
@@ -73,5 +79,12 @@ class ConnectionPreferences(private val context: Context) {
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         context.macMediaDataStore.edit { it[Keys.HAPTICS] = enabled }
+    }
+
+    suspend fun setUpdaterConfig(repo: String, token: String) {
+        context.macMediaDataStore.edit {
+            it[Keys.UPDATE_REPO] = repo.trim().ifBlank { "viktor-lesyk/macmedia" }
+            it[Keys.UPDATE_TOKEN] = token.trim()
+        }
     }
 }

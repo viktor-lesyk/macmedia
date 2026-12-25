@@ -17,6 +17,7 @@ public final class AppController: ObservableObject {
     @Published public var logs: [String] = []
 
     public let loginItem = LoginItemManager()
+    public let updater = UpdateManager()
     public let serverName: String
     public let wsPort: UInt16 = MacMediaProtocol.defaultWebSocketPort
     public let httpPort: UInt16 = MacMediaProtocol.defaultHTTPPort
@@ -84,6 +85,10 @@ public final class AppController: ObservableObject {
         refreshInterfaces()
         refreshState()
         startServer()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            updater.checkForUpdates(silentIfUnavailable: true)
+        }
     }
 
     public func startServer() {

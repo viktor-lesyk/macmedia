@@ -37,6 +37,7 @@ class RemoteRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val prefs = ConnectionPreferences(context)
     val discovery = MacDiscovery(context)
+    val updater = AppUpdater(context)
     private val wsClient = MacWebSocketClient(scope)
 
     val status: StateFlow<ConnectionStatus> = wsClient.status
@@ -173,6 +174,20 @@ class RemoteRepository(
 
     fun setHapticsEnabled(enabled: Boolean) {
         scope.launch { prefs.setHapticsEnabled(enabled) }
+    }
+
+    fun setUpdaterConfig(repo: String, token: String) {
+        scope.launch { prefs.setUpdaterConfig(repo, token) }
+    }
+
+    fun checkForUpdates() {
+        val current = _saved.value
+        scope.launch { updater.checkForUpdates(current.updateRepo, current.updateToken) }
+    }
+
+    fun installUpdate() {
+        val current = _saved.value
+        scope.launch { updater.downloadAndInstall(current.updateToken) }
     }
 
     private suspend fun handleIncoming(env: Envelope) {

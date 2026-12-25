@@ -97,4 +97,17 @@ final class ProtocolAndAuthTests: XCTestCase {
         XCTAssertEqual(target?.1, 5)
         XCTAssertNil(ChromeYouTubeAdapter.parseTabTarget(from: "nowplaying:com.google.Chrome"))
     }
+
+    func testSemVerAndDownloadHostValidation() {
+        XCTAssertTrue(SemVer.parse("v0.2.0")! > SemVer.parse("0.1.0-mvp")!)
+        XCTAssertTrue(SemVer.parse("0.1.0")! > SemVer.parse("0.1.0-mvp")!)
+        XCTAssertTrue(SemVer.parse("1.0.0")! > SemVer.parse("0.9.9")!)
+        XCTAssertEqual(SemVer.parse("v1.2.3"), SemVer(major: 1, minor: 2, patch: 3))
+        XCTAssertNil(SemVer.parse("not-a-version"))
+
+        XCTAssertTrue(SemVer.isAllowedDownloadHost(URL(string: "https://github.com/viktor-lesyk/macmedia/releases/download/v0.2.0/macmedia-macos.zip")!))
+        XCTAssertTrue(SemVer.isAllowedDownloadHost(URL(string: "https://objects.githubusercontent.com/abc")!))
+        XCTAssertFalse(SemVer.isAllowedDownloadHost(URL(string: "http://github.com/foo")!))
+        XCTAssertFalse(SemVer.isAllowedDownloadHost(URL(string: "https://evil.example.com/mac.zip")!))
+    }
 }

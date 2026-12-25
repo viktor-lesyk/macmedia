@@ -3,11 +3,14 @@ import MacMediaCore
 
 public struct MenuBarView: View {
     @ObservedObject var controller: AppController
+    @ObservedObject var updater: UpdateManager
     @State private var qrMode: Int = 0 // 0 = Web Remote (instant), 1 = Android App
     @State private var showDiagnostics: Bool = false
+    @State private var showUpdaterToken: Bool = false
 
     public init(controller: AppController) {
         self.controller = controller
+        self.updater = controller.updater
     }
 
     public var body: some View {
@@ -126,6 +129,79 @@ public struct MenuBarView: View {
                             Button("Revoke") { controller.revokeDevice(device.id) }
                                 .controlSize(.mini)
                                 .foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            // Updates
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("v\(updater.currentVersion)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    switch updater.state {
+                    case .idle:
+                        EmptyView()
+                    case .checking:
+                        Text("Checking...")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    case .upToDate:
+                        Text("Up to date")
+                            .font(.caption2)
+                            .foregroundStyle(.green)
+                    case .available(let version, _, _):
+                        Text("\(version) available")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.blue)
+                    case .downloading:
+                        Text("Downloading...")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    case .installing(let version):
+                        Text("Installing \(version)...")
+                            .font(.caption2)
+                            .foregroundStyle(.blue)
+                    case .failed(let msg):
+                        Text(msg)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    if case .available(let version, _, _) = updater.state {
+                        Button("Update \(version)") {
+                            updater.downloadAndInstall { controller.quit() }
+                        }
+                        .controlSize(.mini)
+                    } else {
+                        Button("Check updates") {
+                            updater.checkForUpdates(silentIfUnavailable: false)
+                        }
+                        .controlSize(.mini)
+                    }
+                    Button(showUpdaterToken ? "Hide" : "Token") {
+                        showUpdaterToken.toggle()
+                    }
+                    .controlSize(.mini)
+                    .buttonStyle(.borderless)
+                }
+
+                if showUpdaterToken {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextField("owner/repo", text: $updater.repo)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                        SecureField("GitHub PAT (only if repo is private)", text: $updater.githubToken)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                        HStack {
+                            Spacer()
+                            Button("Save") { updater.saveConfig() }
+                                .controlSize(.mini)
                         }
                     }
                 }
