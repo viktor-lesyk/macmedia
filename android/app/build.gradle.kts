@@ -84,6 +84,7 @@ dependencies {
     implementation(libs.androidx.media3.session)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.fragment)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
