@@ -99,12 +99,14 @@ public struct PermissionSnapshot: Codable, Equatable, Sendable {
     public let chromeJavaScript: Bool
     public let mediaControlCli: Bool
     public let automation: Bool?
+    public let screenRecording: Bool?
 
-    public init(accessibility: Bool, chromeJavaScript: Bool, mediaControlCli: Bool, automation: Bool? = nil) {
+    public init(accessibility: Bool, chromeJavaScript: Bool, mediaControlCli: Bool, automation: Bool? = nil, screenRecording: Bool? = nil) {
         self.accessibility = accessibility
         self.chromeJavaScript = chromeJavaScript
         self.mediaControlCli = mediaControlCli
         self.automation = automation
+        self.screenRecording = screenRecording
     }
 }
 
@@ -148,6 +150,8 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
     public let totalSlides: Int?
     public let notes: String?
     public let notesStatus: String?
+    public let previewBase64: String?
+    public let previewStatus: String?
     public let capabilities: [String]
 
     public init(
@@ -159,6 +163,8 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
         totalSlides: Int? = nil,
         notes: String? = nil,
         notesStatus: String? = nil,
+        previewBase64: String? = nil,
+        previewStatus: String? = nil,
         capabilities: [String]
     ) {
         self.activeApp = activeApp
@@ -169,6 +175,8 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
         self.totalSlides = totalSlides
         self.notes = notes
         self.notesStatus = notesStatus
+        self.previewBase64 = previewBase64
+        self.previewStatus = previewStatus
         self.capabilities = capabilities
     }
 }

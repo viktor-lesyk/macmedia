@@ -160,8 +160,12 @@ class RemoteRepository(
         )
     }
 
-    fun sendPresentationAction(action: String) {
-        wsClient.send(EnvelopeFactory.presentationCommand(PresentationCommandPayload(action = action)))
+    fun sendPresentationAction(action: String, includePreview: Boolean? = null) {
+        wsClient.send(
+            EnvelopeFactory.presentationCommand(
+                PresentationCommandPayload(action = action, includePreview = includePreview)
+            )
+        )
     }
 
     fun sendSystemAction(action: String, volume: Int? = null, key: String? = null) {

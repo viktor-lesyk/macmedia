@@ -110,4 +110,12 @@ final class ProtocolAndAuthTests: XCTestCase {
         XCTAssertFalse(SemVer.isAllowedDownloadHost(URL(string: "http://github.com/foo")!))
         XCTAssertFalse(SemVer.isAllowedDownloadHost(URL(string: "https://evil.example.com/mac.zip")!))
     }
+
+    func testNormalizeNotesCollapsesWordPerLineWhileKeepingParagraphsAndBullets() {
+        let wordPerLine = "Welcome\neveryone\nto\nthe\ndemo\n\nNext\npoint\nhere"
+        XCTAssertEqual(PresentationAdapter.normalizeNotes(wordPerLine), "Welcome everyone to the demo\n\nNext point here")
+
+        let bullets = "- First point\n- Second point\n- Third point"
+        XCTAssertEqual(PresentationAdapter.normalizeNotes(bullets), bullets)
+    }
 }

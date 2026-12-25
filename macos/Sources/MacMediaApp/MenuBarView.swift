@@ -108,7 +108,15 @@ public struct MenuBarView: View {
                             .controlSize(.mini)
                     }
                 }
-                permissionRow("Chrome Apple Events JS", ok: controller.permissions.chromeJavaScript, hint: "Optional multi-tab YT")
+                permissionRow("Chrome Apple Events JS", ok: controller.permissions.chromeJavaScript, hint: "Optional multi-tab YT & notes")
+                HStack {
+                    permissionRow("Screen Recording", ok: controller.permissions.screenRecording ?? false, hint: "Optional slide preview")
+                    Spacer()
+                    if !(controller.permissions.screenRecording ?? false) {
+                        Button("Grant") { controller.requestScreenRecordingPrompt() }
+                            .controlSize(.mini)
+                    }
+                }
             }
 
             // Paired devices

@@ -84,6 +84,8 @@ data class PresentationStatePayload(
     val totalSlides: Int? = null,
     val notes: String? = null,
     val notesStatus: String? = null,
+    val previewBase64: String? = null,
+    val previewStatus: String? = null,
     val capabilities: List<String> = emptyList()
 )
 
@@ -109,7 +111,8 @@ data class MediaCommandPayload(
 data class PresentationCommandPayload(
     val action: String,
     val adapterId: String? = null,
-    val slideNumber: Int? = null
+    val slideNumber: Int? = null,
+    val includePreview: Boolean? = null
 )
 
 @Serializable

@@ -2,6 +2,17 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.2.1] - 2026-12-25
+
+### Fixed
+- **PowerPoint jumping to Google Slides (`PresentationAdapter`):** Isolated native presentation apps (`PowerPoint`, `Keynote`, `Preview`, `Acrobat`, `LibreOffice`) so failed AppleScript commands fall back to `CGEvent` inside that same app and never steal focus to Chrome. Added edit-mode slide stepping for PowerPoint when not in Slide Show view.
+- **Google Slides notes formatting (`PresentationAdapter.normalizeNotes`):** Collapsed word-per-line Presenter View `innerText` spans into flowing sentences while preserving real paragraph breaks and bullet lists (unit-tested in `ProtocolAndAuthTests`).
+- **Google Slides direct Presenter View buttons:** Clicks `[aria-label="Next slide"]` / `[aria-label="Previous slide"]` via Chrome JS when Presenter View is open (works even if Accessibility isn't granted), falling back to tab focus + `CGEvent`.
+
+### Added
+- **50/50 split Presentation UI (`PresentationScreen`):** Bottom half dedicated entirely to huge eyes-free `Prev` (34%) / `NEXT` (66%) buttons + horizontal swipe; top half holds slide counter, timer pill, speaker notes (`A-`/`A+`), and optional live **Slide Preview** toggle.
+- **Optional live Slide Preview (macOS):** Behind a `Preview` toggle on the phone and `CGPreflightScreenCaptureAccess()` (never nags). Captures the active presentation window via `/usr/sbin/screencapture` + `sips` downscale (~20–45 KB JPEG) and adds a **Screen Recording (Optional)** grant row in the Mac menu bar.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

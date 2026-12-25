@@ -160,6 +160,11 @@ public final class AppController: ObservableObject {
         refreshState()
     }
 
+    public func requestScreenRecordingPrompt() {
+        PermissionsManager.requestScreenRecording()
+        refreshState()
+    }
+
     public func appendLog(_ line: String) {
         let df = DateFormatter()
         df.dateFormat = "HH:mm:ss"

@@ -198,12 +198,13 @@ public final class CommandRouter: @unchecked Sendable {
             let shortcut = payload["shortcut"]?.objectValue
             let key = shortcut?["key"]?.stringValue
             let modifiers = shortcut?["modifiers"]?.arrayValue?.compactMap { $0.stringValue } ?? []
+            let includePreview = payload["includePreview"]?.boolValue ?? false
             switch presentation.execute(action: action, shortcutKey: key, modifiers: modifiers) {
             case .success:
-                if action.uppercased() != "REFRESH" {
-                    Thread.sleep(forTimeInterval: 0.12)
+                if action.uppercased() != "REFRESH" && action.uppercased() != "TOGGLE_PREVIEW" {
+                    Thread.sleep(forTimeInterval: 0.16)
                 }
-                let stateObj = (try? presentation.currentState().toJSONObject()) ?? [:]
+                let stateObj = (try? presentation.currentState(includePreview: includePreview).toJSONObject()) ?? [:]
                 return RoutedOutput(
                     responses: [.okResponse(replyTo: envelope.id, type: "presentation.command", payload: stateObj)],
                     broadcastEvents: [.event(type: "presentation.state", payload: stateObj)]

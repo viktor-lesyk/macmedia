@@ -1,5 +1,6 @@
 import Foundation
 import ApplicationServices
+import CoreGraphics
 import AppKit
 import MacMediaCore
 
@@ -10,8 +11,23 @@ public enum PermissionsManager {
         return AXIsProcessTrustedWithOptions(options)
     }
 
+    public static func isScreenRecordingGranted() -> Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    public static func requestScreenRecording() {
+        _ = CGRequestScreenCaptureAccess()
+        openScreenRecordingSettings()
+    }
+
     public static func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    public static func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -27,7 +43,8 @@ public enum PermissionsManager {
             accessibility: isAccessibilityTrusted(prompt: false),
             chromeJavaScript: chromeJsEnabled,
             mediaControlCli: mediaControlAvailable,
-            automation: nil
+            automation: nil,
+            screenRecording: isScreenRecordingGranted()
         )
     }
 }

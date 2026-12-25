@@ -22,11 +22,13 @@
             "LAST_SLIDE",
             "GOTO_SLIDE",
             "CUSTOM_SHORTCUT",
-            "REFRESH"
+            "REFRESH",
+            "TOGGLE_PREVIEW"
           ]
         },
         "adapterId": { "type": ["string", "null"] },
         "slideNumber": { "type": ["integer", "null"], "minimum": 1 },
+        "includePreview": { "type": ["boolean", "null"] },
         "shortcut": {
           "type": ["object", "null"],
           "required": ["key"],
@@ -53,6 +55,8 @@
         "totalSlides": { "type": ["integer", "null"], "minimum": 1 },
         "notes": { "type": ["string", "null"] },
         "notesStatus": { "type": ["string", "null"] },
+        "previewBase64": { "type": ["string", "null"] },
+        "previewStatus": { "type": ["string", "null"] },
         "capabilities": { "type": "array", "items": { "type": "string" } }
       }
     }
