@@ -2,6 +2,13 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.1.1] - 2026-12-25
+
+### Fixed
+- **Next / Previous track on Pixel 6 notification, Watch 3, and Chrome YouTube:**
+  - `RemoteMediaPlayer`: switched from a 1-item playlist (where `BasePlayer.seekToNext()` silently drops Next!) to a 3-item virtual playlist centered at index `1` with `COMMAND_SEEK_TO_NEXT_MEDIA_ITEM`, `COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM`, and `maxSeekToPreviousPositionMs = Long.MAX_VALUE`.
+  - `ChromeYouTubeAdapter` & `MediaAggregator`: targeted the active/playing Chrome YouTube/YT Music tab by title first, checked button visibility & `aria-disabled` (with `Shift+N` / `Shift+P` fallback on youtube.com), preferred direct Chrome tab control for `NEXT_TRACK`/`PREVIOUS_TRACK` (because Chrome often ignores `media-control next-track` while exiting 0), and fell back to `media-control` otherwise.
+
 ## [0.1.0-mvp] - 2026-12-24
 
 ### Added

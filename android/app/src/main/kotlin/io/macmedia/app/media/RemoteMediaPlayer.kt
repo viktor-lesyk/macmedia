@@ -44,7 +44,9 @@ class RemoteMediaPlayer(
         val commands = Player.Commands.Builder()
             .add(Player.COMMAND_PLAY_PAUSE)
             .add(Player.COMMAND_SEEK_TO_NEXT)
+            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
             .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
             .add(Player.COMMAND_SEEK_BACK)
             .add(Player.COMMAND_SEEK_FORWARD)
@@ -85,6 +87,16 @@ class RemoteMediaPlayer(
             .setIsSeekable(durationMs > 0)
             .build()
 
+        // Use a 3-item virtual playlist with current index = 1 so BasePlayer.hasPreviousMediaItem()
+        // and hasNextMediaItem() are both true; otherwise BasePlayer.seekToNext() silently ignores
+        // Next taps on the Pixel 6 notification card and OnePlus Watch 3!
+        val prevSentinel = MediaItemData.Builder("macmedia-prev")
+            .setMediaItem(MediaItem.Builder().setMediaId("macmedia-prev").build())
+            .build()
+        val nextSentinel = MediaItemData.Builder("macmedia-next")
+            .setMediaItem(MediaItem.Builder().setMediaId("macmedia-next").build())
+            .build()
+
         return State.Builder()
             .setAvailableCommands(commands)
             .setDeviceInfo(deviceInfo)
@@ -92,9 +104,10 @@ class RemoteMediaPlayer(
             .setIsDeviceMuted(latestState.muted)
             .setPlayWhenReady(isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
             .setPlaybackState(if (hasSource) Player.STATE_READY else Player.STATE_IDLE)
-            .setPlaylist(listOf(itemData))
-            .setCurrentMediaItemIndex(0)
+            .setPlaylist(listOf(prevSentinel, itemData, nextSentinel))
+            .setCurrentMediaItemIndex(1)
             .setContentPositionMs(positionMs)
+            .setMaxSeekToPreviousPositionMs(Long.MAX_VALUE)
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
             .build()
@@ -147,9 +160,11 @@ class RemoteMediaPlayer(
         when (seekCommand) {
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
                 repository.sendMediaAction("NEXT_TRACK")
+                invalidateState()
             }
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
                 repository.sendMediaAction("PREVIOUS_TRACK")
+                invalidateState()
             }
             Player.COMMAND_SEEK_FORWARD -> {
                 repository.sendMediaAction("SEEK_FORWARD", deltaMs = 10_000L)

@@ -145,32 +145,53 @@ public final class MediaAggregator: @unchecked Sendable {
 
         lock.lock()
         let targetId = command.sourceId ?? selectedSourceId
+        let sourcesSnapshot = cachedSources
         lock.unlock()
+
+        let activeSource = sourcesSnapshot.first(where: { $0.id == targetId }) ?? sourcesSnapshot.first
+        let isTrackSkip = (command.action == "NEXT_TRACK" || command.action == "PREVIOUS_TRACK")
+        let targetsChrome = (targetId?.contains("com.google.Chrome") == true) || (activeSource?.bundleId == "com.google.Chrome")
 
         let result: Result<Void, AdapterError>
         if let targetId, targetId.hasPrefix("chrome_yt:") {
-            result = chromeYouTube.execute(command, targetSourceId: targetId)
+            result = chromeYouTube.execute(command, targetSourceId: targetId, preferredTitle: activeSource?.title)
         } else if let targetId, targetId.hasPrefix("native:") {
             result = nativeMusic.execute(command, targetSourceId: targetId)
+        } else if isTrackSkip && targetsChrome && chromeYouTube.isAvailable && chromeYouTube.isJavaScriptFromAppleEventsEnabled {
+            // Chrome frequently ignores MediaRemote next/prev commands (or exits 0 silently) on YouTube tabs,
+            // so prefer clicking the real enabled YouTube / YouTube Music button directly and fall back to media-control.
+            let chromeAttempt = chromeYouTube.execute(command, targetSourceId: nil, preferredTitle: activeSource?.title)
+            if case .success = chromeAttempt {
+                result = chromeAttempt
+            } else if mediaControl.isAvailable {
+                result = mediaControl.execute(command, targetSourceId: targetId)
+            } else {
+                result = chromeAttempt
+            }
         } else if mediaControl.isAvailable {
             let primary = mediaControl.execute(command, targetSourceId: targetId)
             if case .success = primary {
                 result = primary
             } else if chromeYouTube.isAvailable {
-                result = chromeYouTube.execute(command, targetSourceId: nil)
+                result = chromeYouTube.execute(command, targetSourceId: nil, preferredTitle: activeSource?.title)
             } else {
                 result = primary
             }
         } else if chromeYouTube.isAvailable {
-            result = chromeYouTube.execute(command, targetSourceId: nil)
+            result = chromeYouTube.execute(command, targetSourceId: nil, preferredTitle: activeSource?.title)
         } else {
-            // Final blind fallback: send macOS space / arrow? No, fail honestly so UI shows clear hint.
+            // Final blind fallback: fail honestly so UI shows clear hint.
             result = .failure(.unavailable("No media adapter available. Install media-control via Homebrew or enable Chrome Apple Events JS."))
         }
 
         switch result {
         case .success:
-            Thread.sleep(forTimeInterval: 0.08)
+            if isTrackSkip {
+                // Give YouTube / player a brief moment to swap track metadata before emitting refreshed state.
+                Thread.sleep(forTimeInterval: 0.35)
+            } else {
+                Thread.sleep(forTimeInterval: 0.08)
+            }
             let snap = currentSnapshot()
             emitIfDue(force: true)
             return .success(snap)

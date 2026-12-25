@@ -149,6 +149,10 @@ public final class ChromeYouTubeAdapter: MediaAdapter, @unchecked Sendable {
     }
 
     public func execute(_ command: MediaCommandRequest, targetSourceId: String?) -> Result<Void, AdapterError> {
+        execute(command, targetSourceId: targetSourceId, preferredTitle: nil)
+    }
+
+    public func execute(_ command: MediaCommandRequest, targetSourceId: String?, preferredTitle: String?) -> Result<Void, AdapterError> {
         guard isAvailable else {
             return .failure(.unavailable("Google Chrome is not installed"))
         }
@@ -157,62 +161,83 @@ public final class ChromeYouTubeAdapter: MediaAdapter, @unchecked Sendable {
         let js: String
         switch command.action {
         case "PLAY":
-            js = "(function(){const v=document.querySelector('video');if(v)v.play();return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){v.play();return 'OK';}return 'NO_OP';})()"
         case "PAUSE":
-            js = "(function(){const v=document.querySelector('video');if(v)v.pause();return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){v.pause();return 'OK';}return 'NO_OP';})()"
         case "PLAY_PAUSE":
-            js = "(function(){const v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();}return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();return 'OK';}return 'NO_OP';})()"
         case "NEXT_TRACK":
-            js = "(function(){const b=document.querySelector('.ytp-next-button, .next-button');if(b)b.click();return 'ok';})()"
+            js = "(function(){const sels=['ytmusic-player-bar tp-yt-paper-icon-button.next-button','ytmusic-player-bar .next-button','.next-button','.ytp-next-button'];for(const s of sels){const b=document.querySelector(s);if(b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&b.getBoundingClientRect().width>0){b.click();return 'CLICKED';}}if(location.hostname==='www.youtube.com'||location.hostname==='youtube.com'){const p=document.querySelector('#movie_player')||document;p.dispatchEvent(new KeyboardEvent('keydown',{key:'N',code:'KeyN',shiftKey:true,keyCode:78,which:78,bubbles:true,cancelable:true}));return 'CLICKED';}return 'NO_BUTTON';})()"
         case "PREVIOUS_TRACK":
-            js = "(function(){const b=document.querySelector('.ytp-prev-button, .previous-button');if(b){b.click();}else{const v=document.querySelector('video');if(v)v.currentTime=0;}return 'ok';})()"
+            js = "(function(){const sels=['ytmusic-player-bar tp-yt-paper-icon-button.previous-button','ytmusic-player-bar .previous-button','.previous-button','.ytp-prev-button'];for(const s of sels){const b=document.querySelector(s);if(b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&b.getBoundingClientRect().width>0){b.click();return 'CLICKED';}}const v=document.querySelector('video');if(v&&v.currentTime>3){v.currentTime=0;return 'RESTARTED';}if(location.hostname==='www.youtube.com'||location.hostname==='youtube.com'){const p=document.querySelector('#movie_player')||document;p.dispatchEvent(new KeyboardEvent('keydown',{key:'P',code:'KeyP',shiftKey:true,keyCode:80,which:80,bubbles:true,cancelable:true}));return 'CLICKED';}return 'NO_BUTTON';})()"
         case "SEEK_FORWARD":
             let sec = Double(command.deltaMs ?? 10_000) / 1000.0
-            js = "(function(){const v=document.querySelector('video');if(v)v.currentTime=Math.min((v.duration||1e9),v.currentTime+\(sec));return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){v.currentTime=Math.min((v.duration||1e9),v.currentTime+\(sec));return 'OK';}return 'NO_OP';})()"
         case "SEEK_BACKWARD":
             let sec = Double(command.deltaMs ?? 10_000) / 1000.0
-            js = "(function(){const v=document.querySelector('video');if(v)v.currentTime=Math.max(0,v.currentTime-\(sec));return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-\(sec));return 'OK';}return 'NO_OP';})()"
         case "SEEK_TO":
             guard let posMs = command.positionMs else {
                 return .failure(.unsupported("positionMs required for SEEK_TO"))
             }
             let sec = max(0.0, Double(posMs) / 1000.0)
-            js = "(function(){const v=document.querySelector('video');if(v)v.currentTime=\(sec);return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){v.currentTime=\(sec);return 'OK';}return 'NO_OP';})()"
         case "SET_VOLUME":
             guard let vol = command.volume else {
                 return .failure(.unsupported("volume required for SET_VOLUME"))
             }
             let normalized = max(0.0, min(1.0, Double(vol) / 100.0))
-            js = "(function(){const v=document.querySelector('video');if(v)v.volume=\(normalized);return 'ok';})()"
+            js = "(function(){const v=document.querySelector('video');if(v){v.volume=\(normalized);return 'OK';}return 'NO_OP';})()"
         default:
             return .failure(.unsupported("Unsupported Chrome YouTube action: \(command.action)"))
         }
 
         let escapedJS = js.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedTitle = (preferredTitle ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
         let script: String
         if let (w, t) = target {
             script = """
             tell application "Google Chrome"
                 if (count of windows) >= \(w) and (count of tabs of window \(w)) >= \(t) then
-                    execute tab \(t) of window \(w) javascript "\(escapedJS)"
-                    return "OK"
+                    set r to execute tab \(t) of window \(w) javascript "\(escapedJS)"
+                    return r as string
                 end if
                 return "NOT_FOUND"
             end tell
             """
         } else {
+            // Prefer: (1) tab matching active title from media-control, (2) actively playing tab, (3) first YouTube tab.
             script = """
             tell application "Google Chrome"
+                set desiredTitle to "\(escapedTitle)"
+                set titleMatch to missing value
+                set playingTab to missing value
+                set firstTab to missing value
                 repeat with w in windows
                     repeat with t in tabs of w
                         set u to URL of t
                         if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" then
-                            execute t javascript "\(escapedJS)"
-                            return "OK"
+                            if firstTab is missing value then set firstTab to t
+                            if desiredTitle is not "" then
+                                set tabTitle to title of t
+                                if tabTitle contains desiredTitle then set titleMatch to t
+                            end if
+                            try
+                                set isPlaying to execute t javascript "(function(){const v=document.querySelector('video');return v&&!v.paused?'YES':'NO';})()"
+                                if isPlaying is "YES" and playingTab is missing value then set playingTab to t
+                            end try
                         end if
                     end repeat
                 end repeat
-                return "NOT_FOUND"
+                set chosen to titleMatch
+                if chosen is missing value then set chosen to playingTab
+                if chosen is missing value then set chosen to firstTab
+                if chosen is missing value then return "NOT_FOUND"
+                set r to execute chosen javascript "\(escapedJS)"
+                return r as string
             end tell
             """
         }
@@ -227,8 +252,8 @@ public final class ChromeYouTubeAdapter: MediaAdapter, @unchecked Sendable {
                 hint: "In Chrome menu bar: View -> Developer -> Allow JavaScript from Apple Events"
             ))
         }
-        if result.stdout == "NOT_FOUND" {
-            return .failure(.sourceNotFound("No YouTube tab found in Google Chrome"))
+        if result.stdout == "NOT_FOUND" || result.stdout == "NO_BUTTON" || result.stdout == "NO_OP" {
+            return .failure(.sourceNotFound("Chrome YouTube target could not execute \(command.action) (\(result.stdout))"))
         }
         if result.status == 0 {
             lock.lock()
