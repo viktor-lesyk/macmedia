@@ -21,7 +21,20 @@ cp "$BUILD_OUT/MacMediaApp" "$APP_BUNDLE/Contents/MacOS/MacMediaApp"
 cp "$MACOS_DIR/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 chmod +x "$APP_BUNDLE/Contents/MacOS/MacMediaApp"
 
-echo "==> Ad-hoc code signing..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_ID="${MACOS_SIGN_IDENTITY:--}"
+if [[ "$SIGN_ID" == "-" ]]; then
+  echo "==> Ad-hoc code signing (Accessibility TCC may reset across updates)..."
+  codesign --force --deep --sign - "$APP_BUNDLE"
+else
+  echo "==> Signing with stable identity: ${SIGN_ID}..."
+  if [[ -n "${MACOS_KEYCHAIN_PATH:-}" ]]; then
+    codesign --force --deep --options runtime --keychain "$MACOS_KEYCHAIN_PATH" --sign "$SIGN_ID" "$APP_BUNDLE"
+  else
+    codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_BUNDLE"
+  fi
+fi
+
+echo "==> Designated Requirement:"
+codesign -d -r- "$APP_BUNDLE" 2>&1 || true
 
 echo "==> Built successfully: ${APP_BUNDLE}"

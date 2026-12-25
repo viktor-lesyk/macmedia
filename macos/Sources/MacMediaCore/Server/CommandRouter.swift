@@ -200,6 +200,9 @@ public final class CommandRouter: @unchecked Sendable {
             let modifiers = shortcut?["modifiers"]?.arrayValue?.compactMap { $0.stringValue } ?? []
             switch presentation.execute(action: action, shortcutKey: key, modifiers: modifiers) {
             case .success:
+                if action.uppercased() != "REFRESH" {
+                    Thread.sleep(forTimeInterval: 0.12)
+                }
                 let stateObj = (try? presentation.currentState().toJSONObject()) ?? [:]
                 return RoutedOutput(
                     responses: [.okResponse(replyTo: envelope.id, type: "presentation.command", payload: stateObj)],

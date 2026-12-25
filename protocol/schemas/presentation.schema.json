@@ -21,7 +21,8 @@
             "FIRST_SLIDE",
             "LAST_SLIDE",
             "GOTO_SLIDE",
-            "CUSTOM_SHORTCUT"
+            "CUSTOM_SHORTCUT",
+            "REFRESH"
           ]
         },
         "adapterId": { "type": ["string", "null"] },
@@ -50,6 +51,8 @@
         "inSlideshow": { "type": ["boolean", "null"] },
         "currentSlide": { "type": ["integer", "null"], "minimum": 1 },
         "totalSlides": { "type": ["integer", "null"], "minimum": 1 },
+        "notes": { "type": ["string", "null"] },
+        "notesStatus": { "type": ["string", "null"] },
         "capabilities": { "type": "array", "items": { "type": "string" } }
       }
     }

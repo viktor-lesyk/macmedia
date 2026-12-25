@@ -73,8 +73,9 @@ public enum WebRemoteHTML {
     .btn:active { transform: scale(0.95); }
     .btn.primary { background: var(--accent); color: #fff; }
     .btn.big-play { aspect-ratio: 1; font-size: 24px; border-radius: 999px; padding: 16px; }
-    .slide-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
-    .slide-btns .btn { min-height: 110px; font-size: 20px; border-radius: 20px; }
+    .slide-btns { display: grid; grid-template-columns: 0.72fr 1.28fr; gap: 10px; margin-top: auto; }
+    .slide-btns .btn { min-height: 180px; font-size: 22px; border-radius: 22px; }
+    .notes-box { background: var(--card-2); border-radius: 14px; padding: 12px; min-height: 140px; max-height: 36dvh; overflow-y: auto; font-size: 16px; line-height: 1.45; white-space: pre-wrap; color: var(--fg); }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .timer { font-size: 36px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
@@ -152,26 +153,27 @@ public enum WebRemoteHTML {
       </div>
     </section>
 
-    <section id="presentPanel" class="card hidden">
+    <section id="presentPanel" class="card hidden" style="min-height:calc(100dvh - 180px);">
       <div class="row" style="justify-content:space-between;">
-        <span class="app-badge" id="presAppBadge">Presentation</span>
-        <span id="presAdapterBadge" style="font-size:12px;color:var(--muted);">keyboard</span>
+        <div>
+          <span class="app-badge" id="presAppBadge">Presentation</span>
+          <span id="presSlideBadge" style="font-size:12px;color:var(--muted);margin-left:6px;"></span>
+        </div>
+        <div class="row" style="gap:6px;">
+          <button class="btn" id="timerToggleBtn" style="padding:6px 10px;font-size:13px;font-variant-numeric:tabular-nums;">00:00</button>
+          <button class="btn" id="timerResetBtn" style="padding:6px 8px;font-size:12px;">↺</button>
+          <button class="btn" data-pres="REFRESH" style="padding:6px 8px;font-size:12px;" title="Refresh notes">↻</button>
+        </div>
+      </div>
+      <div id="presNotesBox" class="notes-box">Open Google Slides, PowerPoint, Keynote, or a PDF presentation.</div>
+      <div class="grid-3">
+        <button class="btn" style="padding:10px;font-size:13px;" data-pres="START">▶ Start</button>
+        <button class="btn" style="padding:10px;font-size:13px;" data-pres="BLACK_SCREEN">⬛ Black</button>
+        <button class="btn" style="padding:10px;font-size:13px;" data-pres="END">■ End</button>
       </div>
       <div class="slide-btns">
         <button class="btn" data-pres="PREV_SLIDE">← Prev</button>
-        <button class="btn primary" data-pres="NEXT_SLIDE">Next →</button>
-      </div>
-      <div class="grid-2">
-        <button class="btn" data-pres="START">▶ Start</button>
-        <button class="btn" data-pres="END">■ End</button>
-        <button class="btn" data-pres="BLACK_SCREEN">⬛ Black</button>
-        <button class="btn" data-pres="WHITE_SCREEN">⬜ White</button>
-      </div>
-      <div class="timer" id="timerDisplay">00:00</div>
-      <div class="grid-3">
-        <button class="btn" id="timerToggleBtn">Start</button>
-        <button class="btn" id="timerResetBtn">Reset</button>
-        <button class="btn" data-sys="LOCK_SCREEN">🔒 Lock</button>
+        <button class="btn primary" data-pres="NEXT_SLIDE">NEXT →</button>
       </div>
     </section>
 
@@ -291,8 +293,14 @@ public enum WebRemoteHTML {
           } else if (msg.type === "media.state" && msg.payload) {
             renderMedia(msg.payload);
           } else if (msg.type === "presentation.state" && msg.payload) {
-            $("presAppBadge").textContent = msg.payload.activeApp || "Presentation";
-            $("presAdapterBadge").textContent = msg.payload.adapterId || "generic";
+            const p = msg.payload;
+            $("presAppBadge").textContent = p.activeApp || "Presentation";
+            $("presSlideBadge").textContent = p.currentSlide
+              ? (p.totalSlides ? `Slide ${p.currentSlide}/${p.totalSlides}` : `Slide ${p.currentSlide}`)
+              : (p.activeTitle || p.adapterId || "");
+            $("presNotesBox").textContent = (p.notes && p.notes.trim())
+              ? p.notes
+              : (p.notesStatus || "No speaker notes available.");
           } else if (msg.kind === "error") {
             const code = msg.error?.code;
             toast(msg.error?.message || "Command failed");
@@ -447,20 +455,17 @@ public enum WebRemoteHTML {
       function renderTimer() {
         const m = String(Math.floor(timerSec / 60)).padStart(2, "0");
         const s = String(timerSec % 60).padStart(2, "0");
-        $("timerDisplay").textContent = `${m}:${s}`;
+        $("timerToggleBtn").textContent = `${m}:${s}`;
       }
       $("timerToggleBtn").addEventListener("click", () => {
         if (timerHandle) {
           clearInterval(timerHandle); timerHandle = null;
-          $("timerToggleBtn").textContent = "Start";
         } else {
           timerHandle = setInterval(() => { timerSec++; renderTimer(); }, 1000);
-          $("timerToggleBtn").textContent = "Pause";
         }
       });
       $("timerResetBtn").addEventListener("click", () => {
         clearInterval(timerHandle); timerHandle = null; timerSec = 0;
-        $("timerToggleBtn").textContent = "Start";
         renderTimer();
       });
 

@@ -82,6 +82,8 @@ data class PresentationStatePayload(
     val inSlideshow: Boolean? = null,
     val currentSlide: Int? = null,
     val totalSlides: Int? = null,
+    val notes: String? = null,
+    val notesStatus: String? = null,
     val capabilities: List<String> = emptyList()
 )
 

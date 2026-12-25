@@ -42,14 +42,40 @@ jobs:
         run: |
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" macos/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.ver.outputs.code }}" macos/Info.plist
+      - name: Import stable self-signed certificate (if configured)
+        id: cert
+        env:
+          CERT_B64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.MACOS_CERT_PASSWORD }}
+          SIGN_ID: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          if [[ -n "$CERT_B64" && -n "$CERT_PASS" && -n "$SIGN_ID" ]]; then
+            KC="$RUNNER_TEMP/macmedia-signing.keychain-db"
+            KC_PASS="$(uuidgen)"
+            echo "$CERT_B64" | base64 -d > "$RUNNER_TEMP/macmedia.p12"
+            security create-keychain -p "$KC_PASS" "$KC"
+            security set-keychain-settings -lut 21600 "$KC"
+            security unlock-keychain -p "$KC_PASS" "$KC"
+            security import "$RUNNER_TEMP/macmedia.p12" -k "$KC" -P "$CERT_PASS" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC"
+            echo "keychain=${KC}" >> "$GITHUB_OUTPUT"
+            echo "identity=${SIGN_ID}" >> "$GITHUB_OUTPUT"
+            rm -f "$RUNNER_TEMP/macmedia.p12"
+          fi
       - name: Run Swift unit tests
         working-directory: macos
         run: swift test
       - name: Build & zip MacMedia.app
+        env:
+          MACOS_KEYCHAIN_PATH: ${{ steps.cert.outputs.keychain }}
+          MACOS_SIGN_IDENTITY: ${{ steps.cert.outputs.identity }}
         run: |
           chmod +x scripts/build-macos.sh
           ./scripts/build-macos.sh
           (cd macos/build && zip -r ../../macmedia-macos.zip MacMedia.app)
+      - name: Delete temporary keychain
+        if: always() && steps.cert.outputs.keychain != ''
+        run: security delete-keychain "${{ steps.cert.outputs.keychain }}" || true
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos

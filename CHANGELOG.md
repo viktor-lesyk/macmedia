@@ -2,6 +2,13 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- **Ergonomic Presentation UI (Android & Web Remote):** Bottom thumb-zone eyes-free `NEXT` / `Prev` buttons (64%/36% split, 210 dp tall), horizontal swipe navigation, distinct haptic feedback (firm single pulse for Next, double-tick for Prev), `FLAG_KEEP_SCREEN_ON` while presenting, compact top timer pill, and scrollable **Speaker Notes** card with `A-`/`A+` font scaling.
+- **Smart Presentation Adapters & Speaker Notes (`PresentationAdapter`):** Native AppleScript control + slide counters + real speaker/presenter notes for **Microsoft PowerPoint** and **Apple Keynote**; **Google Slides** auto-focuses deck tab in Chrome and extracts notes/slide numbers from Presenter View when open; **PDF presentations** detect & focus Chrome PDF tabs as well as Preview/Acrobat (`Cmd+L` for Acrobat, `Cmd+Ctrl+F` for Preview); honest `notesStatus` hints when notes aren't exposed.
+- **Stable self-signed macOS code signing (`scripts/setup-macos-signing.sh`, `build-macos.sh`, CI workflows):** Optional persistent `.p12` certificate in GitHub Secrets so macOS Accessibility TCC trust survives auto-updates instead of resetting on ad-hoc hashes.
+
 ## [0.1.1] - 2026-12-25
 
 ### Fixed

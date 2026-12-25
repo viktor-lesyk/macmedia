@@ -16,6 +16,7 @@ MacMedia ships built-in **GitHub Releases** updaters for both **macOS** and **An
 - MacMedia checks for updates automatically ~5s after launch, or manually via **Menu bar → Check updates**.
 - When a newer version exists, click **Update vX.Y.Z**. MacMedia downloads the zip from GitHub (HTTPS host-verified), unzips with `ditto`, strips Gatekeeper quarantine, quits, swaps `/Applications/MacMedia.app` atomically (with rollback on error), and relaunches itself.
 - Paired devices in `~/.config/macmedia/devices.json` are preserved.
+- **Persistent macOS Accessibility permission across updates:** Run `./scripts/setup-macos-signing.sh` **once** to generate a self-signed `.p12` certificate and upload `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY` to GitHub Secrets. CI signs every release with that stable identity so macOS TCC pins to your certificate instead of changing ad-hoc hashes.
 
 ## Updating on Android (Pixel 6)
 

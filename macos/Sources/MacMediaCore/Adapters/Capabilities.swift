@@ -146,6 +146,8 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
     public let inSlideshow: Bool?
     public let currentSlide: Int?
     public let totalSlides: Int?
+    public let notes: String?
+    public let notesStatus: String?
     public let capabilities: [String]
 
     public init(
@@ -155,6 +157,8 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
         inSlideshow: Bool? = nil,
         currentSlide: Int? = nil,
         totalSlides: Int? = nil,
+        notes: String? = nil,
+        notesStatus: String? = nil,
         capabilities: [String]
     ) {
         self.activeApp = activeApp
@@ -163,6 +167,8 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
         self.inSlideshow = inSlideshow
         self.currentSlide = currentSlide
         self.totalSlides = totalSlides
+        self.notes = notes
+        self.notesStatus = notesStatus
         self.capabilities = capabilities
     }
 }
