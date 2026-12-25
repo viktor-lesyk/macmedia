@@ -1,8 +1,12 @@
 package io.macmedia.app.data
 
+import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.android.gms.wearable.Wearable
 import io.macmedia.app.media.MacMediaSessionService
 import io.macmedia.protocol.Envelope
@@ -52,6 +56,9 @@ class RemoteRepository(
     private var pendingHost: String = ""
     private var pendingPort: Int = 8787
     private var pendingHttpPort: Int = 8788
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    @Volatile
+    private var lastLocalVolumeChangeElapsedMs: Long = 0L
 
     init {
         scope.launch {
@@ -111,15 +118,42 @@ class RemoteRepository(
         deltaMs: Long? = null,
         volume: Int? = null
     ) {
+        when (action) {
+            "SET_VOLUME" -> if (volume != null) {
+                val clamped = volume.coerceIn(0, 100)
+                lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
+                _mediaState.value = _mediaState.value.copy(
+                    systemVolume = clamped,
+                    muted = if (clamped > 0) false else _mediaState.value.muted
+                )
+            }
+            "VOLUME_UP" -> {
+                lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
+                _mediaState.value = _mediaState.value.copy(
+                    systemVolume = (_mediaState.value.systemVolume + 6).coerceIn(0, 100),
+                    muted = false
+                )
+            }
+            "VOLUME_DOWN" -> {
+                lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
+                _mediaState.value = _mediaState.value.copy(
+                    systemVolume = (_mediaState.value.systemVolume - 6).coerceIn(0, 100)
+                )
+            }
+            "TOGGLE_MUTE" -> {
+                lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
+                _mediaState.value = _mediaState.value.copy(muted = !_mediaState.value.muted)
+            }
+        }
         val targetSource = sourceId ?: _mediaState.value.selectedSourceId ?: _mediaState.value.activeSourceId
         wsClient.send(
             EnvelopeFactory.mediaCommand(
                 MediaCommandPayload(
                     action = action,
-                    sourceId = if (action in listOf("REFRESH", "TOGGLE_MUTE")) null else targetSource,
+                    sourceId = if (action in listOf("REFRESH", "TOGGLE_MUTE", "SET_VOLUME", "VOLUME_UP", "VOLUME_DOWN")) null else targetSource,
                     positionMs = positionMs,
                     deltaMs = deltaMs,
-                    volume = volume
+                    volume = volume?.coerceIn(0, 100)
                 )
             )
         )
@@ -168,9 +202,18 @@ class RemoteRepository(
             }
             env.type == "media.state" && env.payload != null -> {
                 runCatching { MacMediaJson.decodeFromJsonElement<MediaStatePayload>(env.payload!!) }
-                    .onSuccess {
-                        _mediaState.value = it
-                        if (it.sources.isNotEmpty()) {
+                    .onSuccess { incoming ->
+                        val sinceLocalVol = SystemClock.elapsedRealtime() - lastLocalVolumeChangeElapsedMs
+                        val merged = if (sinceLocalVol < 450L) {
+                            incoming.copy(
+                                systemVolume = _mediaState.value.systemVolume,
+                                muted = _mediaState.value.muted
+                            )
+                        } else {
+                            incoming
+                        }
+                        _mediaState.value = merged
+                        if (merged.sources.isNotEmpty()) {
                             ensureMediaSessionService()
                         }
                         pushStateToWatch()
@@ -196,12 +239,18 @@ class RemoteRepository(
     }
 
     private fun ensureMediaSessionService() {
-        runCatching {
-            val intent = Intent(context, MacMediaSessionService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        mainExecutor.execute {
+            if (controllerFuture != null) return@execute
+            runCatching {
+                val token = SessionToken(context, ComponentName(context, MacMediaSessionService::class.java))
+                val future = MediaController.Builder(context, token).buildAsync()
+                controllerFuture = future
+                future.addListener({
+                    if (runCatching { future.get() }.isFailure) {
+                        controllerFuture = null
+                    }
+                }, mainExecutor)
             }
         }
     }

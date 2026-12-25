@@ -4,6 +4,10 @@ All notable changes to MacMedia are documented in this file.
 
 ## [0.1.0-mvp] - 2026-12-24
 
+### Fixed
+- **Pixel 6 / Watch 3 media notification (`MacMediaSessionService`):** Called `addSession(session)` on service creation, configured `DefaultMediaNotificationProvider` with dedicated monochrome vector icon (`ic_media_notification`), and bound via `MediaController.Builder` instead of raw `startForegroundService()` so the Media3 lock-screen/notification card and Wear OS Mode A controls appear reliably without `ForegroundServiceDidNotStartInTimeException`.
+- **Volume speed & slider jumping (`SystemAdapter`, `MediaAggregator`, `RemoteRepository`, `MediaScreen`):** Switched macOS volume/mute from slow `osascript` subprocesses (~200–300 ms each) to native **CoreAudio** (`<0.2 ms`, with `osascript` fallback), skipped redundant Chrome/Spotify AppleScript polling on volume changes, added local `volumeDraft` + 60 ms throttling + optimistic updates on Android so tapping `10 → 50` applies instantly in one tap.
+
 ### Added
 - **Media3 remote device volume (`RemoteMediaPlayer`):** Added `DeviceInfo.PLAYBACK_TYPE_REMOTE` (0–100) and `handleSetDeviceVolume` / `handleIncreaseDeviceVolume` / `handleDecreaseDeviceVolume` / `handleSetDeviceMuted` so OnePlus Watch 3 built-in Media Controls (Mode A) and Pixel 6 hardware volume keys control Mac volume directly.
 - **Repository & Documentation:** Monorepo layout, MIT license, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `SECURITY.md`, protocol spec (`docs/protocol.md`), 5 ADRs (`docs/decisions/`), integration guides (`docs/integrations/`), and `docs/INSTALL_TOMORROW_MORNING.md`.

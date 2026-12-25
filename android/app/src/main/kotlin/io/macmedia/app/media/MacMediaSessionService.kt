@@ -5,10 +5,12 @@ import android.content.Intent
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import io.macmedia.app.MacMediaApplication
 import io.macmedia.app.MainActivity
+import io.macmedia.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +29,13 @@ class MacMediaSessionService : MediaSessionService() {
         val player = RemoteMediaPlayer(Looper.getMainLooper(), repository)
         remotePlayer = player
 
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_media_notification)
+            }
+        setMediaNotificationProvider(notificationProvider)
+
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -37,9 +46,16 @@ class MacMediaSessionService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        val session = MediaSession.Builder(this, player)
+            .setId("macmedia-remote")
             .setSessionActivity(pendingIntent)
             .build()
+        mediaSession = session
+
+        // Critical: register session immediately so MediaNotificationManager posts the
+        // notification, promotes foreground while playing, and publishes to Lock Screen
+        // & Wear OS native Media Controls (Mode A).
+        addSession(session)
 
         serviceScope.launch {
             repository.mediaState.collect { state ->

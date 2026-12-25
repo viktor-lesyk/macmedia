@@ -101,23 +101,34 @@ class RemoteMediaPlayer(
     }
 
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
-        repository.sendMediaAction("SET_VOLUME", volume = deviceVolume.coerceIn(0, 100))
+        val clamped = deviceVolume.coerceIn(0, 100)
+        latestState = latestState.copy(systemVolume = clamped, muted = if (clamped > 0) false else latestState.muted)
+        repository.sendMediaAction("SET_VOLUME", volume = clamped)
+        invalidateState()
         return Futures.immediateVoidFuture()
     }
 
     override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        val next = (latestState.systemVolume + 6).coerceIn(0, 100)
+        latestState = latestState.copy(systemVolume = next, muted = false)
         repository.sendMediaAction("VOLUME_UP")
+        invalidateState()
         return Futures.immediateVoidFuture()
     }
 
     override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        val next = (latestState.systemVolume - 6).coerceIn(0, 100)
+        latestState = latestState.copy(systemVolume = next)
         repository.sendMediaAction("VOLUME_DOWN")
+        invalidateState()
         return Futures.immediateVoidFuture()
     }
 
     override fun handleSetDeviceMuted(muted: Boolean, flags: Int): ListenableFuture<*> {
         if (muted != latestState.muted) {
+            latestState = latestState.copy(muted = muted)
             repository.sendMediaAction("TOGGLE_MUTE")
+            invalidateState()
         }
         return Futures.immediateVoidFuture()
     }

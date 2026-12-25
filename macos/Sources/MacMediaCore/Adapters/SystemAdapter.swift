@@ -1,7 +1,11 @@
 import Foundation
 import CoreGraphics
+import CoreAudio
+import AudioToolbox
 
 /// System-level volume, mute, lock, display sleep, and synthetic key/media-key helpers.
+/// Volume and mute use native CoreAudio (<0.2 ms, zero subprocess overhead) with an
+/// `osascript` fallback for virtual/HDMI devices that do not expose VirtualMainVolume.
 public final class SystemAdapter: @unchecked Sendable {
     public let capabilities = [
         "SET_VOLUME", "VOLUME_UP", "VOLUME_DOWN", "TOGGLE_MUTE",
@@ -11,29 +15,132 @@ public final class SystemAdapter: @unchecked Sendable {
     public init() {}
 
     public func volumeState() -> (volume: Int, muted: Bool) {
-        let script = "set v to output volume of (get volume settings)\nset m to output muted of (get volume settings)\nreturn (v as string) & \":\" & (m as string)"
-        let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 2.0)
-        guard res.status == 0 else { return (50, false) }
-        let parts = res.stdout.components(separatedBy: ":")
-        guard parts.count == 2 else { return (50, false) }
-        return (Int(parts[0]) ?? 50, parts[1].lowercased() == "true")
+        if let device = Self.defaultOutputDeviceID(),
+           let vol = Self.readCoreAudioVolume(device: device) {
+            let muted = Self.readCoreAudioMute(device: device) ?? (vol == 0)
+            return (vol, muted)
+        }
+        return Self.readVolumeViaOsascript()
     }
 
     public func setVolume(_ volume: Int) -> Result<Void, AdapterError> {
         let clamped = max(0, min(100, volume))
+        if let device = Self.defaultOutputDeviceID(),
+           Self.writeCoreAudioVolume(device: device, volume: clamped) {
+            if clamped > 0 {
+                _ = Self.writeCoreAudioMute(device: device, muted: false)
+            }
+            return .success(())
+        }
         let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", "set volume output volume \(clamped)"], timeout: 2.0)
         return res.status == 0 ? .success(()) : .failure(.executionFailed(res.stderr))
     }
 
+    @discardableResult
     public func adjustVolume(delta: Int) -> Result<Void, AdapterError> {
         let current = volumeState().volume
         return setVolume(current + delta)
     }
 
     public func toggleMute() -> Result<Void, AdapterError> {
-        let muted = volumeState().muted
-        let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", "set volume output muted \(!muted)"], timeout: 2.0)
+        let currentMuted = volumeState().muted
+        if let device = Self.defaultOutputDeviceID(),
+           Self.writeCoreAudioMute(device: device, muted: !currentMuted) {
+            return .success(())
+        }
+        let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", "set volume output muted \(!currentMuted)"], timeout: 2.0)
         return res.status == 0 ? .success(()) : .failure(.executionFailed(res.stderr))
+    }
+
+    // MARK: - CoreAudio helpers
+
+    private static func defaultOutputDeviceID() -> AudioDeviceID? {
+        var deviceID = AudioDeviceID(kAudioObjectUnknown)
+        var dataSize = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            &dataSize,
+            &deviceID
+        )
+        guard status == noErr, deviceID != kAudioObjectUnknown else { return nil }
+        return deviceID
+    }
+
+    private static func readCoreAudioVolume(device: AudioDeviceID) -> Int? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &address) else { return nil }
+        var volume: Float32 = 0
+        var dataSize = UInt32(MemoryLayout<Float32>.size)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &dataSize, &volume)
+        guard status == noErr else { return nil }
+        return max(0, min(100, Int((volume * 100.0).rounded())))
+    }
+
+    private static func writeCoreAudioVolume(device: AudioDeviceID, volume: Int) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &address) else { return false }
+        var isSettable: DarwinBoolean = false
+        guard AudioObjectIsPropertySettable(device, &address, &isSettable) == noErr, isSettable.boolValue else {
+            return false
+        }
+        var scalar = Float32(max(0, min(100, volume))) / 100.0
+        let dataSize = UInt32(MemoryLayout<Float32>.size)
+        return AudioObjectSetPropertyData(device, &address, 0, nil, dataSize, &scalar) == noErr
+    }
+
+    private static func readCoreAudioMute(device: AudioDeviceID) -> Bool? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &address) else { return nil }
+        var muted: UInt32 = 0
+        var dataSize = UInt32(MemoryLayout<UInt32>.size)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &dataSize, &muted)
+        guard status == noErr else { return nil }
+        return muted != 0
+    }
+
+    private static func writeCoreAudioMute(device: AudioDeviceID, muted: Bool) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &address) else { return false }
+        var isSettable: DarwinBoolean = false
+        guard AudioObjectIsPropertySettable(device, &address, &isSettable) == noErr, isSettable.boolValue else {
+            return false
+        }
+        var val: UInt32 = muted ? 1 : 0
+        let dataSize = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectSetPropertyData(device, &address, 0, nil, dataSize, &val) == noErr
+    }
+
+    private static func readVolumeViaOsascript() -> (volume: Int, muted: Bool) {
+        let script = "set v to output volume of (get volume settings)\nset m to output muted of (get volume settings)\nreturn (v as string) & \":\" & (m as string)"
+        let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 2.0)
+        guard res.status == 0 else { return (50, false) }
+        let parts = res.stdout.components(separatedBy: ":")
+        guard parts.count == 2 else { return (50, false) }
+        return (Int(parts[0]) ?? 50, parts[1].lowercased() == "true")
     }
 
     public func lockScreen() -> Result<Void, AdapterError> {

@@ -12,6 +12,7 @@ public final class MediaAggregator: @unchecked Sendable {
     private var selectedSourceId: String?
     private var onStateChanged: ((MediaStateSnapshot) -> Void)?
     private var lastEmit: Date = .distantPast
+    private var cachedSources: [MediaSourceSnapshot] = []
 
     public init(
         mediaControl: MediaControlAdapter = MediaControlAdapter(),
@@ -68,9 +69,24 @@ public final class MediaAggregator: @unchecked Sendable {
         let vol = system.volumeState()
 
         lock.lock()
+        cachedSources = sources
         let selected = selectedSourceId
         lock.unlock()
 
+        return buildSnapshot(sources: sources, selected: selected, volume: vol.volume, muted: vol.muted)
+    }
+
+    /// Fast snapshot for volume/mute updates without re-running Chrome/Spotify AppleScripts.
+    private func cachedVolumeSnapshot() -> MediaStateSnapshot {
+        let vol = system.volumeState()
+        lock.lock()
+        let sources = cachedSources
+        let selected = selectedSourceId
+        lock.unlock()
+        return buildSnapshot(sources: sources, selected: selected, volume: vol.volume, muted: vol.muted)
+    }
+
+    private func buildSnapshot(sources: [MediaSourceSnapshot], selected: String?, volume: Int, muted: Bool) -> MediaStateSnapshot {
         let activeId: String?
         if let selected, sources.contains(where: { $0.id == selected }) {
             activeId = selected
@@ -83,8 +99,8 @@ public final class MediaAggregator: @unchecked Sendable {
         return MediaStateSnapshot(
             activeSourceId: activeId,
             selectedSourceId: selected,
-            systemVolume: vol.volume,
-            muted: vol.muted,
+            systemVolume: volume,
+            muted: muted,
             sources: sources
         )
     }
@@ -101,34 +117,22 @@ public final class MediaAggregator: @unchecked Sendable {
 
         case "SET_VOLUME":
             guard let v = command.volume else { return .failure(.unsupported("volume required")) }
-            if let src = command.sourceId, src.hasPrefix("chrome_yt:") {
-                if case .failure(let err) = chromeYouTube.execute(command, targetSourceId: src) {
-                    return .failure(err)
-                }
-            } else if case .failure(let err) = system.setVolume(v) {
+            if case .failure(let err) = system.setVolume(v) {
                 return .failure(err)
             }
-            let snap = currentSnapshot()
-            emitIfDue(force: true)
-            return .success(snap)
+            return .success(cachedVolumeSnapshot())
 
         case "VOLUME_UP":
             if case .failure(let err) = system.adjustVolume(delta: 6) { return .failure(err) }
-            let snap = currentSnapshot()
-            emitIfDue(force: true)
-            return .success(snap)
+            return .success(cachedVolumeSnapshot())
 
         case "VOLUME_DOWN":
             if case .failure(let err) = system.adjustVolume(delta: -6) { return .failure(err) }
-            let snap = currentSnapshot()
-            emitIfDue(force: true)
-            return .success(snap)
+            return .success(cachedVolumeSnapshot())
 
         case "TOGGLE_MUTE":
             if case .failure(let err) = system.toggleMute() { return .failure(err) }
-            let snap = currentSnapshot()
-            emitIfDue(force: true)
-            return .success(snap)
+            return .success(cachedVolumeSnapshot())
 
         case "REFRESH":
             let snap = currentSnapshot()

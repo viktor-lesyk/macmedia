@@ -42,6 +42,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import android.os.SystemClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +68,16 @@ fun MediaScreen(repository: RemoteRepository) {
 
     var draggingSeek by remember { mutableStateOf(false) }
     var seekDraft by remember { mutableFloatStateOf(0f) }
+
+    var draggingVolume by remember { mutableStateOf(false) }
+    var volumeDraft by remember { mutableFloatStateOf(state.systemVolume.toFloat()) }
+    var lastVolumeSendMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(state.systemVolume, draggingVolume) {
+        if (!draggingVolume) {
+            volumeDraft = state.systemVolume.toFloat()
+        }
+    }
 
     val artworkBitmap = remember(current?.artworkBase64) {
         val raw = current?.artworkBase64 ?: return@remember null
@@ -187,13 +200,14 @@ fun MediaScreen(repository: RemoteRepository) {
         // System volume
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val displayedVolume = if (draggingVolume) volumeDraft else state.systemVolume.toFloat()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Mac Volume", style = MaterialTheme.typography.titleSmall)
-                    Text("${state.systemVolume}%", style = MaterialTheme.typography.labelMedium)
+                    Text("${displayedVolume.toInt()}%", style = MaterialTheme.typography.labelMedium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { bump(); repository.sendMediaAction("TOGGLE_MUTE") }) {
@@ -203,8 +217,22 @@ fun MediaScreen(repository: RemoteRepository) {
                         )
                     }
                     Slider(
-                        value = state.systemVolume.toFloat().coerceIn(0f, 100f),
-                        onValueChange = { repository.sendMediaAction("SET_VOLUME", volume = it.toInt()) },
+                        value = displayedVolume.coerceIn(0f, 100f),
+                        onValueChange = { next ->
+                            draggingVolume = true
+                            volumeDraft = next
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastVolumeSendMs >= 60L) {
+                                lastVolumeSendMs = now
+                                repository.sendMediaAction("SET_VOLUME", volume = next.toInt())
+                            }
+                        },
+                        onValueChangeFinished = {
+                            val target = volumeDraft.toInt().coerceIn(0, 100)
+                            lastVolumeSendMs = SystemClock.elapsedRealtime()
+                            repository.sendMediaAction("SET_VOLUME", volume = target)
+                            draggingVolume = false
+                        },
                         valueRange = 0f..100f,
                         modifier = Modifier.weight(1f)
                     )
