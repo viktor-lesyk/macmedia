@@ -221,6 +221,22 @@ public final class CommandRouter: @unchecked Sendable {
             }
             let result: Result<Void, AdapterError>
             switch action {
+            case "MOVE_CURSOR":
+                let dx = Self.doubleValue(payload["dx"]) ?? 0
+                let dy = Self.doubleValue(payload["dy"]) ?? 0
+                switch SystemAdapter.moveCursor(dx: dx, dy: dy) {
+                case .success:
+                    return RoutedOutput(responses: [.okResponse(replyTo: envelope.id, type: "system.command")])
+                case .failure(let err):
+                    return RoutedOutput(responses: [mapAdapterError(err, replyTo: envelope.id, type: envelope.type)])
+                }
+            case "LEFT_CLICK":
+                switch SystemAdapter.leftClick() {
+                case .success:
+                    return RoutedOutput(responses: [.okResponse(replyTo: envelope.id, type: "system.command")])
+                case .failure(let err):
+                    return RoutedOutput(responses: [mapAdapterError(err, replyTo: envelope.id, type: envelope.type)])
+                }
             case "SET_VOLUME":
                 result = system.setVolume(payload["volume"]?.intValue ?? 50)
             case "VOLUME_UP":
@@ -297,6 +313,15 @@ public final class CommandRouter: @unchecked Sendable {
             return .errorResponse(replyTo: replyTo, type: type, code: .unknownCommand, message: msg)
         case .executionFailed(let msg):
             return .errorResponse(replyTo: replyTo, type: type, code: .internalError, message: msg)
+        }
+    }
+
+    private static func doubleValue(_ value: JSONValue?) -> Double? {
+        guard let value else { return nil }
+        switch value {
+        case .double(let d): return d
+        case .int(let i): return Double(i)
+        default: return nil
         }
     }
 }

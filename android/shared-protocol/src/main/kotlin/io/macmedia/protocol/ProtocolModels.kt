@@ -85,6 +85,7 @@ data class PresentationStatePayload(
     val notes: String? = null,
     val notesStatus: String? = null,
     val previewBase64: String? = null,
+    val nextPreviewBase64: String? = null,
     val previewStatus: String? = null,
     val capabilities: List<String> = emptyList()
 )
@@ -120,6 +121,8 @@ data class SystemCommandPayload(
     val action: String,
     val volume: Int? = null,
     val key: String? = null,
+    val dx: Double? = null,
+    val dy: Double? = null,
     val modifiers: List<String> = emptyList()
 )
 

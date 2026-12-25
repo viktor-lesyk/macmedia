@@ -168,8 +168,12 @@ class RemoteRepository(
         )
     }
 
-    fun sendSystemAction(action: String, volume: Int? = null, key: String? = null) {
-        wsClient.send(EnvelopeFactory.systemCommand(SystemCommandPayload(action = action, volume = volume, key = key)))
+    fun sendSystemAction(action: String, volume: Int? = null, key: String? = null, dx: Double? = null, dy: Double? = null) {
+        wsClient.send(
+            EnvelopeFactory.systemCommand(
+                SystemCommandPayload(action = action, volume = volume, key = key, dx = dx, dy = dy)
+            )
+        )
     }
 
     fun setVolumeKeysForSlides(enabled: Boolean) {

@@ -17,11 +17,15 @@
             "TOGGLE_MUTE",
             "LOCK_SCREEN",
             "SLEEP_DISPLAY",
-            "PRESS_KEY"
+            "PRESS_KEY",
+            "MOVE_CURSOR",
+            "LEFT_CLICK"
           ]
         },
         "volume": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
         "key": { "type": ["string", "null"] },
+        "dx": { "type": ["number", "null"] },
+        "dy": { "type": ["number", "null"] },
         "modifiers": {
           "type": "array",
           "items": { "type": "string", "enum": ["cmd", "ctrl", "alt", "shift"] }

@@ -151,6 +151,7 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
     public let notes: String?
     public let notesStatus: String?
     public let previewBase64: String?
+    public let nextPreviewBase64: String?
     public let previewStatus: String?
     public let capabilities: [String]
 
@@ -164,6 +165,7 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
         notes: String? = nil,
         notesStatus: String? = nil,
         previewBase64: String? = nil,
+        nextPreviewBase64: String? = nil,
         previewStatus: String? = nil,
         capabilities: [String]
     ) {
@@ -176,6 +178,7 @@ public struct PresentationStateSnapshot: Codable, Equatable, Sendable {
         self.notes = notes
         self.notesStatus = notesStatus
         self.previewBase64 = previewBase64
+        self.nextPreviewBase64 = nextPreviewBase64
         self.previewStatus = previewStatus
         self.capabilities = capabilities
     }

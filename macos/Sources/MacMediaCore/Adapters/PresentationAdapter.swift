@@ -212,6 +212,11 @@ public final class PresentationAdapter: @unchecked Sendable {
             return SystemAdapter.sendKey(keyCode: 11)  // B
         case "WHITE_SCREEN":
             return SystemAdapter.sendKey(keyCode: 13)  // W
+        case "TOGGLE_LASER":
+            if adapterId == "powerpoint" {
+                return SystemAdapter.sendKey(keyCode: 37, modifiers: [.maskControl]) // Ctrl+L on PowerPoint macOS
+            }
+            return SystemAdapter.sendKey(keyCode: 37) // L on Google Slides
         case "PAUSE_RESUME":
             return SystemAdapter.sendKey(keyCode: 49)  // Space
         case "FIRST_SLIDE":

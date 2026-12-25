@@ -9,7 +9,7 @@ import AudioToolbox
 public final class SystemAdapter: @unchecked Sendable {
     public let capabilities = [
         "SET_VOLUME", "VOLUME_UP", "VOLUME_DOWN", "TOGGLE_MUTE",
-        "LOCK_SCREEN", "SLEEP_DISPLAY", "PRESS_KEY"
+        "LOCK_SCREEN", "SLEEP_DISPLAY", "PRESS_KEY", "MOVE_CURSOR", "LEFT_CLICK"
     ]
 
     public init() {}
@@ -172,6 +172,51 @@ public final class SystemAdapter: @unchecked Sendable {
         return .success(())
     }
 
+    /// Moves the macOS cursor by a relative delta (used by virtual presentation pointer).
+    public static func moveCursor(dx: Double, dy: Double) -> Result<Void, AdapterError> {
+        let current = CGEvent(source: nil)?.location ?? .zero
+        var next = CGPoint(x: current.x + dx, y: current.y + dy)
+
+        // Clamp within combined active display bounds.
+        let mainBounds = CGDisplayBounds(CGMainDisplayID())
+        var minX = mainBounds.minX
+        var minY = mainBounds.minY
+        var maxX = mainBounds.maxX - 1
+        var maxY = mainBounds.maxY - 1
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        if count > 0 {
+            var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+            CGGetActiveDisplayList(count, &ids, &count)
+            for id in ids {
+                let b = CGDisplayBounds(id)
+                minX = min(minX, b.minX)
+                minY = min(minY, b.minY)
+                maxX = max(maxX, b.maxX - 1)
+                maxY = max(maxY, b.maxY - 1)
+            }
+        }
+        next.x = max(minX, min(maxX, next.x))
+        next.y = max(minY, min(maxY, next.y))
+
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: next, mouseButton: .left) else {
+            return .failure(.permissionRequired("Accessibility permission required for pointer control", hint: "System Settings -> Privacy & Security -> Accessibility"))
+        }
+        event.post(tap: .cghidEventTap)
+        return .success(())
+    }
+
+    public static func leftClick() -> Result<Void, AdapterError> {
+        let loc = CGEvent(source: nil)?.location ?? .zero
+        guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: loc, mouseButton: .left),
+              let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: loc, mouseButton: .left) else {
+            return .failure(.permissionRequired("Accessibility permission required for pointer click", hint: "System Settings -> Privacy & Security -> Accessibility"))
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return .success(())
+    }
+
     /// Fallback lookup table for common key names sent by clients.
     public static func keyCode(for name: String) -> CGKeyCode? {
         switch name.lowercased() {
@@ -183,6 +228,7 @@ public final class SystemAdapter: @unchecked Sendable {
         case "enter", "return": return 36
         case "escape", "esc": return 53
         case "b": return 11
+        case "l": return 37
         case "w": return 13
         case "p": return 35
         case "f": return 3

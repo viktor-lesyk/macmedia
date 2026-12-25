@@ -2,6 +2,15 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.2.2] - 2026-12-25
+
+### Added
+- **Dynamic 30/30/30 Presentation UI (`PresentationScreen`):** Equal-weight Preview, Notes, and Prev/NEXT button sections that automatically expand when any section is hidden.
+- **Section toggles & auto-hide Notes:** Toggle chips for `Preview`, `Notes`, `Buttons` (hide buttons when using hardware volume keys!), and `Pointer`. Empty speaker notes auto-hide automatically unless manually forced open.
+- **Compact icon toolbar:** Play/Stop slideshow icons and Eye open/closed icon (blank/black screen) moved into the top bar alongside the timer pill and refresh icon.
+- **Smooth slide animation & next-slide slot:** Directional `AnimatedContent` crossfade/slide transition on slide preview updates; protocol & UI ready for `nextPreviewBase64` beside the current slide.
+- **Virtual Pointer & Laser toggle:** Optional zero-drift touchpad panel (`MOVE_CURSOR` + `LEFT_CLICK` with zero snapshot polling overhead on macOS) plus `TOGGLE_LASER` (`L` on Google Slides, `Ctrl+L` on PowerPoint macOS).
+
 ## [0.2.1] - 2026-12-25
 
 ### Fixed

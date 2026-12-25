@@ -23,7 +23,8 @@
             "GOTO_SLIDE",
             "CUSTOM_SHORTCUT",
             "REFRESH",
-            "TOGGLE_PREVIEW"
+            "TOGGLE_PREVIEW",
+            "TOGGLE_LASER"
           ]
         },
         "adapterId": { "type": ["string", "null"] },
@@ -56,6 +57,7 @@
         "notes": { "type": ["string", "null"] },
         "notesStatus": { "type": ["string", "null"] },
         "previewBase64": { "type": ["string", "null"] },
+        "nextPreviewBase64": { "type": ["string", "null"] },
         "previewStatus": { "type": ["string", "null"] },
         "capabilities": { "type": "array", "items": { "type": "string" } }
       }
