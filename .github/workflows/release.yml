@@ -124,8 +124,8 @@ jobs:
             artifacts/release-android/macmedia-android.apk
             artifacts/release-android/macmedia-wear.apk
           )
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${FILES[@]}" --clobber
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" -R "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" "${FILES[@]}" --title "MacMedia $TAG" --generate-notes
+            gh release create "$TAG" "${FILES[@]}" -R "${{ github.repository }}" --title "MacMedia $TAG" --generate-notes
           fi
