@@ -2,6 +2,16 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.2.3] - 2026-12-26
+
+### Added
+- **Air Mouse pointer mode:** Optional zero-permission gyroscope air mouse (`Sensor.TYPE_GYROSCOPE` fused with gravity for natural yaw flat or upright, plus automatic `TYPE_ACCELEROMETER` tilt fallback) with hold-to-aim clutch, hands-free `Lock` toggle, and `Click` button inside the `Pointer` panel.
+- **Big-left / small-right slide promotion carousel:** When `nextPreviewBase64` is provided, advancing slides smoothly moves and scales the right-hand thumbnail into the main left-hand slot.
+
+### Changed
+- **Presentation UI polish:** Reordered top toggle chips to `Preview · Notes · Pointer · Buttons` to match section order; showed cleaned presentation title (`activeTitle`) with `App · Slide X / Y` subtitle; added optimistic Play/Stop slideshow toggle with delayed server sync; made timer pill clearly tappable (`Play`/`Pause` icon) and moved the `Reset` button right next to the timer; kept the last captured slide preview visible instead of flashing `"Loading slide preview..."`.
+- **Google Slides & native speaker notes fidelity:** Added DOM-structure walker for Google Slides Presenter View (`<p>`, `<div>`, `<br>`, `<ul>`/`<ol>` `<li>` bullets) instead of `innerText` word-splitting, normalized PowerPoint soft breaks (`\u000B`), preserved blank-line paragraphs and short talking-point lists, and added `PresentationAdapter.cleanTitle(_:)`.
+
 ## [0.2.2] - 2026-12-25
 
 ### Added

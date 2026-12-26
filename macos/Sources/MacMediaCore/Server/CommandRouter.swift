@@ -201,7 +201,10 @@ public final class CommandRouter: @unchecked Sendable {
             let includePreview = payload["includePreview"]?.boolValue ?? false
             switch presentation.execute(action: action, shortcutKey: key, modifiers: modifiers) {
             case .success:
-                if action.uppercased() != "REFRESH" && action.uppercased() != "TOGGLE_PREVIEW" {
+                let upperAction = action.uppercased()
+                if upperAction == "START" || upperAction == "END" {
+                    Thread.sleep(forTimeInterval: 0.55)
+                } else if upperAction != "REFRESH" && upperAction != "TOGGLE_PREVIEW" {
                     Thread.sleep(forTimeInterval: 0.16)
                 }
                 let stateObj = (try? presentation.currentState(includePreview: includePreview).toJSONObject()) ?? [:]

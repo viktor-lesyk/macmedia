@@ -251,35 +251,83 @@ public final class PresentationAdapter: @unchecked Sendable {
 
     // MARK: - Notes normalization
 
+    /// Strips app suffixes and file extensions so the remote shows the deck's real name.
+    public static func cleanTitle(_ raw: String?) -> String? {
+        guard var title = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
+            return nil
+        }
+        let suffixes = [
+            " - Google Slides",
+            " – Google Slides",
+            " - Google Chrome",
+            " – Google Chrome",
+            " - Canva",
+            " – Canva"
+        ]
+        for suffix in suffixes where title.hasSuffix(suffix) {
+            title = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        for ext in [".pptx", ".ppt", ".key", ".pdf"] where title.lowercased().hasSuffix(ext) {
+            title = String(title.dropLast(ext.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return title.isEmpty ? nil : title
+    }
+
     /// Fixes Google Slides Presenter View DOM quirks where `innerText` inserts a newline
     /// between individual word spans while keeping real paragraph breaks and bullet lists.
     public static func normalizeNotes(_ raw: String) -> String {
         let unified = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{0B}", with: "\n") // PowerPoint soft line break
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: "\t", with: "  ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !unified.isEmpty else { return "" }
 
-        let paragraphs = unified.components(separatedBy: "\n\n")
+        // Split into paragraph blocks on blank lines (including whitespace-only blank lines).
+        var blocks: [[String]] = []
+        var currentBlock: [String] = []
+        for rawLine in unified.components(separatedBy: "\n") {
+            let trimmedRight = rawLine.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+            let trimmed = trimmedRight.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                if !currentBlock.isEmpty {
+                    blocks.append(currentBlock)
+                    currentBlock = []
+                }
+            } else {
+                // Keep minimal leading indent for nested bullet items only.
+                let isBullet = Self.isBulletOrNumberedLine(trimmed)
+                let leadingSpaces = isBullet ? min(trimmedRight.prefix(while: { $0 == " " }).count, 4) : 0
+                currentBlock.append(String(repeating: " ", count: leadingSpaces) + trimmed)
+            }
+        }
+        if !currentBlock.isEmpty {
+            blocks.append(currentBlock)
+        }
+
         var cleanedParagraphs: [String] = []
-
-        for para in paragraphs {
-            let lines = para
-                .components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
+        for lines in blocks {
             guard !lines.isEmpty else { continue }
-
-            // Detect word-per-line DOM output: mostly short lines without sentence punctuation or bullet markers.
-            let singleWordOrFragmentCount = lines.filter { line in
-                let isBullet = line.hasPrefix("-") || line.hasPrefix("•") || line.hasPrefix("*")
-                let isNumbered = line.range(of: #"^\d+[\.\)]\s"#, options: .regularExpression) != nil
-                let endsSentence = line.hasSuffix(".") || line.hasSuffix("?") || line.hasSuffix("!") || line.hasSuffix(":")
-                let wordCount = line.split(separator: " ").count
-                return !isBullet && !isNumbered && !endsSentence && wordCount <= 2
+            let hasAnyBullet = lines.contains { Self.isBulletOrNumberedLine($0.trimmingCharacters(in: .whitespaces)) }
+            let shortFragmentCount = lines.filter { line in
+                let t = line.trimmingCharacters(in: .whitespaces)
+                let endsSentence = t.hasSuffix(".") || t.hasSuffix("?") || t.hasSuffix("!") || t.hasSuffix(":")
+                let wordCount = t.split(separator: " ").count
+                return !endsSentence && wordCount <= 2
             }.count
+            let singleWordCount = lines.filter { $0.trimmingCharacters(in: .whitespaces).split(separator: " ").count == 1 }.count
+            let hasLowercaseContinuation = lines.dropFirst().contains { line in
+                guard let first = line.trimmingCharacters(in: .whitespaces).first else { return false }
+                return first.isLowercase
+            }
 
-            if lines.count >= 3 && Double(singleWordOrFragmentCount) / Double(lines.count) >= 0.5 {
+            let isWordPerLineDump = !hasAnyBullet && lines.count >= 3 &&
+                Double(shortFragmentCount) / Double(lines.count) >= 0.75 &&
+                (hasLowercaseContinuation || (lines.count >= 5 && Double(singleWordCount) / Double(lines.count) >= 0.85))
+
+            if isWordPerLineDump {
                 let joined = lines.joined(separator: " ")
                     .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
                     .replacingOccurrences(of: #"\s+([,.;:!?])"#, with: "$1", options: .regularExpression)
@@ -290,6 +338,15 @@ public final class PresentationAdapter: @unchecked Sendable {
         }
 
         return String(cleanedParagraphs.joined(separator: "\n\n").prefix(4000))
+    }
+
+    private static func isBulletOrNumberedLine(_ line: String) -> Bool {
+        if line.hasPrefix("- ") || line.hasPrefix("• ") || line.hasPrefix("* ") ||
+            line.hasPrefix("◦ ") || line.hasPrefix("▪ ") || line.hasPrefix("▸ ") ||
+            line.hasPrefix("– ") || line.hasPrefix("— ") {
+            return true
+        }
+        return line.range(of: #"^\d+[\.\)]\s"#, options: .regularExpression) != nil
     }
 
     // MARK: - PowerPoint (AppleScript — both Slide Show and Edit mode)
@@ -344,7 +401,7 @@ public final class PresentationAdapter: @unchecked Sendable {
         let cleaned = Self.normalizeNotes(rawNotes)
         return PresentationStateSnapshot(
             activeApp: "PowerPoint",
-            activeTitle: title,
+            activeTitle: Self.cleanTitle(title) ?? title,
             adapterId: "powerpoint",
             inSlideshow: inShow,
             currentSlide: (current ?? 0) > 0 ? current : nil,
@@ -437,7 +494,7 @@ public final class PresentationAdapter: @unchecked Sendable {
         let cleaned = Self.normalizeNotes(rawNotes)
         return PresentationStateSnapshot(
             activeApp: "Keynote",
-            activeTitle: parts[0],
+            activeTitle: Self.cleanTitle(parts[0]) ?? parts[0],
             adapterId: "keynote",
             inSlideshow: parts[1].lowercased() == "true",
             currentSlide: Int(parts[2]),
@@ -564,12 +621,56 @@ public final class PresentationAdapter: @unchecked Sendable {
 
     private func queryChromePresentationState() -> PresentationStateSnapshot? {
         guard FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") else { return nil }
-        let script = #"""
+        let slidesJS = #"""
+        (function(){
+          function walk(el){
+            var out='';
+            el.childNodes.forEach(function(c){
+              if(c.nodeType===3){
+                out+=c.nodeValue.replace(/\r?\n/g,' ');
+              }else if(c.nodeType===1){
+                var tag=c.tagName;
+                if(tag==='BR'){
+                  out+='\n';
+                }else if(tag==='LI'){
+                  var idx=Array.prototype.indexOf.call(c.parentNode.children,c)+1;
+                  var pfx=c.parentNode.tagName==='OL'?(idx+'. '):'• ';
+                  var txt=walk(c).replace(/[ \t]*\n[ \t]*/g,' ').trim();
+                  if(txt)out+=(out&&!out.endsWith('\n')?'\n':'')+pfx+txt+'\n';
+                }else if(/^(P|DIV|H[1-6]|BLOCKQUOTE|TR|UL|OL)$/.test(tag)){
+                  var inner=walk(c);
+                  if(inner.trim()){
+                    if(out&&!out.endsWith('\n'))out+='\n';
+                    out+=inner;
+                    if(!out.endsWith('\n'))out+='\n';
+                    if(tag==='P')out+='\n';
+                  }
+                }else{
+                  out+=walk(c);
+                }
+              }
+            });
+            return out;
+          }
+          const n=document.querySelector('.punch-viewer-speakernotes-text-body-scrollable,.punch-viewer-speakernotes-text-container,.punch-viewer-speakernotes-page,[aria-label*="Speaker notes"]');
+          const notes=n?walk(n).replace(/\n{3,}/g,'\n\n').trim():'';
+          const inShow=Boolean(n)||/\/presenter(\b|$)|\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('.punch-viewer-content,.punch-viewer-container'));
+          const m=document.body.innerText.match(/(\d+)\s*\/\s*(\d+)/);
+          const idx=document.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label')?.innerText?.match(/\d+/)?.[0]||'';
+          return JSON.stringify({notes:notes,idx:idx||(m?m[1]:''),tot:(m?m[2]:''),inShow:inShow});
+        })()
+        """#
+        let escapedSlidesJS = slidesJS
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let script = """
         if application "Google Chrome" is not running then return ""
         tell application "Google Chrome"
             set foundKind to ""
             set foundTitle to ""
             set foundNotes to ""
+            set foundInShow to false
             set jsDisabled to false
 
             repeat with w in windows
@@ -580,8 +681,11 @@ public final class PresentationAdapter: @unchecked Sendable {
                             set foundKind to "SLIDES"
                             set foundTitle to title of t
                         end if
+                        if (u contains "/presenter") or (u contains "/present?") or (u contains "/present#") then
+                            set foundInShow to true
+                        end if
                         try
-                            set jsRes to execute t javascript "(function(){const n=document.querySelector('.punch-viewer-speakernotes-text-body-scrollable,.punch-viewer-speakernotes-text-container,.punch-viewer-speakernotes-page,[aria-label*=\"Speaker notes\"]');const notes=n?n.innerText.trim():'';const m=document.body.innerText.match(/(\\d+)\\s*\\/\\s*(\\d+)/);const idx=document.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label')?.innerText?.match(/\\d+/)?.[0]||'';return JSON.stringify({notes:notes,idx:idx||(m?m[1]:''),tot:(m?m[2]:'')});})()"
+                            set jsRes to execute t javascript "\(escapedSlidesJS)"
                             if jsRes is not "" then
                                 set foundNotes to jsRes
                             end if
@@ -601,17 +705,19 @@ public final class PresentationAdapter: @unchecked Sendable {
             end repeat
 
             if foundKind is "" then return ""
-            return foundKind & ":::" & foundTitle & ":::" & (jsDisabled as string) & ":::" & foundNotes
+            return foundKind & ":::" & foundTitle & ":::" & (jsDisabled as string) & ":::" & (foundInShow as string) & ":::" & foundNotes
         end tell
-        """#
+        """
         let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 2.5)
         guard res.status == 0, !res.stdout.isEmpty else { return nil }
         let parts = res.stdout.components(separatedBy: ":::")
-        guard parts.count >= 4 else { return nil }
+        guard parts.count >= 5 else { return nil }
         let kind = parts[0]
-        let title = parts[1]
+        let rawTitle = parts[1]
+        let title = Self.cleanTitle(rawTitle) ?? rawTitle
         let jsDisabled = parts[2].lowercased() == "true"
-        let jsonStr = parts[3...].joined(separator: ":::")
+        var inSlideshow = parts[3].lowercased() == "true"
+        let jsonStr = parts[4...].joined(separator: ":::")
 
         if kind == "PDF" {
             return PresentationStateSnapshot(
@@ -649,6 +755,9 @@ public final class PresentationAdapter: @unchecked Sendable {
             if let tStr = obj["tot"] as? String, let t = Int(tStr), t > 0 {
                 totalSlides = t
             }
+            if let s = obj["inShow"] as? Bool, s {
+                inSlideshow = true
+            }
         }
 
         let status: String?
@@ -664,6 +773,7 @@ public final class PresentationAdapter: @unchecked Sendable {
             activeApp: "Google Slides",
             activeTitle: title,
             adapterId: "google_slides",
+            inSlideshow: inSlideshow,
             currentSlide: currentSlide,
             totalSlides: totalSlides,
             notes: notes,

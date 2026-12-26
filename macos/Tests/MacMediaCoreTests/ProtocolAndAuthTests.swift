@@ -117,5 +117,14 @@ final class ProtocolAndAuthTests: XCTestCase {
 
         let bullets = "- First point\n- Second point\n- Third point"
         XCTAssertEqual(PresentationAdapter.normalizeNotes(bullets), bullets)
+
+        let shortTalkingPoints = "Intro\nDemo\nPricing\nQ&A"
+        XCTAssertEqual(PresentationAdapter.normalizeNotes(shortTalkingPoints), shortTalkingPoints)
+
+        let unicodeAndBlankLine = "First paragraph\r\n \r\n• Bullet one\u{0B}• Bullet two"
+        XCTAssertEqual(PresentationAdapter.normalizeNotes(unicodeAndBlankLine), "First paragraph\n\n• Bullet one\n• Bullet two")
+
+        XCTAssertEqual(PresentationAdapter.cleanTitle("Q4 Roadmap - Google Slides"), "Q4 Roadmap")
+        XCTAssertEqual(PresentationAdapter.cleanTitle("LaunchDeck.pptx"), "LaunchDeck")
     }
 }
