@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import io.macmedia.protocol.PairingUriParser
 import io.macmedia.protocol.ProtocolConstants
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +15,9 @@ data class DiscoveredMac(
     val displayName: String,
     val host: String,
     val port: Int,
-    val httpPort: Int
+    val httpPort: Int,
+    val tlsEnabled: Boolean = false,
+    val certFingerprint: String? = null
 )
 
 class MacDiscovery(context: Context) {
@@ -71,13 +74,22 @@ class MacDiscovery(context: Context) {
                     val displayName = info.attributes["name"]
                         ?.let { String(it, Charsets.UTF_8) }
                         ?: info.serviceName
+                    val tlsFlag = info.attributes["tls"]
+                        ?.let { String(it, Charsets.UTF_8) } == "1"
+                    val fp = info.attributes["fp"]
+                        ?.let { PairingUriParser.normalizeFingerprint(String(it, Charsets.UTF_8)) }
+                    val wssPort = info.attributes["wssPort"]
+                        ?.let { String(it, Charsets.UTF_8).toIntOrNull() }
+                    val useTls = tlsFlag && fp != null
 
                     val mac = DiscoveredMac(
                         serviceName = info.serviceName,
                         displayName = displayName,
                         host = host,
-                        port = info.port,
-                        httpPort = httpPort
+                        port = if (useTls) (wssPort ?: info.port) else info.port,
+                        httpPort = httpPort,
+                        tlsEnabled = useTls,
+                        certFingerprint = if (useTls) fp else null
                     )
                     val others = _discovered.value.filterNot { it.serviceName == mac.serviceName }
                     _discovered.value = (others + mac).sortedBy { it.displayName }

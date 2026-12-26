@@ -6,6 +6,7 @@ public enum MacMediaProtocol {
     public static let bonjourServiceType = "_macmedia._tcp"
     public static let defaultWebSocketPort: UInt16 = 8787
     public static let defaultHTTPPort: UInt16 = 8788
+    public static let defaultWSSPort: UInt16 = 8789
 }
 
 public enum MessageKind: String, Codable, Sendable {

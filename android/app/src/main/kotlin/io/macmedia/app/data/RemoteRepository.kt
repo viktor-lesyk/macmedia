@@ -8,6 +8,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.android.gms.wearable.Wearable
+import io.macmedia.app.bluetooth.BluetoothHidController
 import io.macmedia.app.media.MacMediaSessionService
 import io.macmedia.protocol.Envelope
 import io.macmedia.protocol.EnvelopeFactory
@@ -38,6 +39,7 @@ class RemoteRepository(
     val prefs = ConnectionPreferences(context)
     val discovery = MacDiscovery(context)
     val updater = AppUpdater(context)
+    val bluetoothHid = BluetoothHidController(context)
     private val wsClient = MacWebSocketClient(scope)
 
     val status: StateFlow<ConnectionStatus> = wsClient.status
@@ -57,6 +59,8 @@ class RemoteRepository(
     private var pendingHost: String = ""
     private var pendingPort: Int = 8787
     private var pendingHttpPort: Int = 8788
+    private var pendingTlsEnabled: Boolean = false
+    private var pendingCertFingerprint: String = ""
     private var controllerFuture: ListenableFuture<MediaController>? = null
     @Volatile
     private var lastLocalVolumeChangeElapsedMs: Long = 0L
@@ -76,18 +80,41 @@ class RemoteRepository(
                 pendingHost = initial.host
                 pendingPort = initial.port
                 pendingHttpPort = initial.httpPort
-                wsClient.connectWithToken(initial.host, initial.port, initial.token)
+                pendingTlsEnabled = initial.tlsEnabled
+                pendingCertFingerprint = initial.certFingerprint
+                wsClient.connectWithToken(
+                    host = initial.host,
+                    port = initial.port,
+                    token = initial.token,
+                    tlsEnabled = initial.tlsEnabled,
+                    certFingerprint = initial.certFingerprint
+                )
             }
         }
         discovery.start()
     }
 
-    fun pairWithCode(host: String, port: Int, httpPort: Int, code: String) {
+    fun pairWithCode(
+        host: String,
+        port: Int,
+        httpPort: Int,
+        code: String,
+        tlsEnabled: Boolean = false,
+        certFingerprint: String? = null
+    ) {
         _lastError.value = null
         pendingHost = host.trim()
         pendingPort = port
         pendingHttpPort = httpPort
-        wsClient.connectAndPair(pendingHost, pendingPort, code.trim())
+        pendingTlsEnabled = tlsEnabled
+        pendingCertFingerprint = certFingerprint?.trim()?.lowercase().orEmpty()
+        wsClient.connectAndPair(
+            host = pendingHost,
+            port = pendingPort,
+            code = code.trim(),
+            tlsEnabled = pendingTlsEnabled,
+            certFingerprint = pendingCertFingerprint.ifBlank { null }
+        )
     }
 
     fun reconnectSaved() {
@@ -96,7 +123,15 @@ class RemoteRepository(
             pendingHost = current.host
             pendingPort = current.port
             pendingHttpPort = current.httpPort
-            wsClient.connectWithToken(current.host, current.port, current.token)
+            pendingTlsEnabled = current.tlsEnabled
+            pendingCertFingerprint = current.certFingerprint
+            wsClient.connectWithToken(
+                host = current.host,
+                port = current.port,
+                token = current.token,
+                tlsEnabled = current.tlsEnabled,
+                certFingerprint = current.certFingerprint.ifBlank { null }
+            )
         }
     }
 
@@ -209,7 +244,9 @@ class RemoteRepository(
                         httpPort = pendingHttpPort,
                         serverName = res.serverName,
                         deviceId = res.deviceId,
-                        token = res.token
+                        token = res.token,
+                        tlsEnabled = pendingTlsEnabled,
+                        certFingerprint = pendingCertFingerprint
                     )
                     wsClient.setAuthenticated(res.token)
                     _lastError.value = null

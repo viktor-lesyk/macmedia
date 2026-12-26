@@ -2,6 +2,18 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **QR-pinned self-signed TLS/WSS (`:8789`):**
+  - macOS generates and persists a self-signed RSA-2048 certificate and PKCS#12 identity under `~/.config/macmedia/` (`0600`) using `/usr/bin/openssl` (zero third-party Swift deps), serves `wss://` on port `8789` via `NWProtocolTLS.Options`, advertises `tls=1`, `wssPort=8789`, and `fp=<sha256-hex>` via Bonjour, and embeds `tls=1&fp=<sha256-hex>` in the Android pairing QR URI.
+  - Added plain-English **"Allow Browser Remote (Home Wi-Fi only)"** toggle in the Mac menu bar to shut down legacy `ws://:8787` and `http://:8788` (dropping unencrypted clients) on hotel/conference Wi-Fi while keeping encrypted `wss://:8789` running.
+  - Extended Android (`:shared-protocol`, `:app`) to parse/normalize/persist `tlsEnabled` and `certFingerprint`, fail closed when `tls=1` lacks a valid 64-hex SHA-256 digest, pin the exact leaf certificate in OkHttp (`X509TrustManager` + `HostnameVerifier` + `MessageDigest.isEqual`), stop blind retries on certificate mismatch, and remain compatible with legacy `ws://` pairings.
+- **Visual macOS Setup Guide (`SetupGuideView`):** Reachable from the menu bar with live green/orange status badges (`X/4`), numbered step-by-step instructions, and direct actions for Accessibility, Screen Recording (including the macOS Sequoia+ monthly re-allow heads-up), Chrome *Allow JavaScript from Apple Events*, and a copyable `brew install media-control` command.
+- **Simplified "No-Server" Bluetooth HID Mode:**
+  - Android `:app`: added `BluetoothHidController` (`BluetoothHidDevice`, API 28+, conditional API 31+ `BLUETOOTH_CONNECT`/`BLUETOOTH_ADVERTISE` runtime permissions) with a composite Keyboard + Consumer Control + Mouse descriptor, plus `NoServerHidPanel` inside `Remote` (`Wi-Fi Mac` | `No-Server (Bluetooth)`) and a quick-launch card on `Home`.
+  - Wear OS `:wear`: added a simple **"No-Server"** button on the Presentation page backed by `WearHidController`; if watch firmware disables/rejects `BluetoothProfile.HID_DEVICE`, shows *"Direct Bluetooth remote isn't supported by this watch — use Mode A/B via your phone."*
+
 ## [0.2.4] - 2026-12-26
 
 ### Fixed

@@ -1,7 +1,10 @@
 # MacMedia Protocol v1
 
-Transport: **WebSocket** (`ws://<host>:8787`, UTF-8 JSON text frames).  
-Discovery: **Bonjour / mDNS** service type `_macmedia._tcp` (TXT records: `v=1`, `name=<MacName>`, `httpPort=8788`).  
+Transport:
+- **Recommended (Android app):** **TLS WebSocket** (`wss://<host>:8789`, UTF-8 JSON text frames) using a self-signed certificate persisted on the Mac and **pinned by exact SHA-256 DER fingerprint** carried in the pairing QR URI (no CA or cloud required).
+- **Legacy / Browser Remote (home Wi-Fi only):** Plain **WebSocket** (`ws://<host>:8787`) and HTTP Web Remote (`http://<host>:8788`), gated by the macOS menu-bar toggle **"Allow Browser Remote (Home Wi-Fi only)"**. Turning that toggle off stops `:8787` and `:8788` and drops unencrypted clients while keeping `wss://:8789` active.
+
+Discovery: **Bonjour / mDNS** service type `_macmedia._tcp` (TXT records: `v=1`, `name=<MacName>`, `tls=1`, `wssPort=8789`, `fp=<64-hex-sha256>`; when Browser Remote is enabled, also `wsPort=8787`, `httpPort=8788`).  
 Schemas: [`protocol/schemas/`](../protocol/schemas/).
 
 ## Envelope
@@ -25,7 +28,7 @@ Every frame is a JSON object matching `envelope.schema.json`:
 
 ## Connection & Auth Lifecycle
 
-1. Client connects to `ws://<host>:8787`.
+1. Client connects to `wss://<host>:8789` (pinning the leaf certificate's SHA-256 DER fingerprint from the pairing QR) or legacy `ws://<host>:8787` when paired without TLS.
 2. Client sends `auth.hello`:
    ```json
    { "protocolVersions": [1], "clientName": "Pixel 6", "clientType": "android", "appVersion": "0.1.0" }
@@ -50,7 +53,8 @@ Every frame is a JSON object matching `envelope.schema.json`:
 
 ## Pairing QR URI Format
 
-- **Native Android App:**  
-  `macmedia://pair?host=192.168.1.42&port=8787&httpPort=8788&code=482913&name=My%20MacBook&v=1`
-- **Instant Mobile Web Remote:**  
+- **Native Android App (TLS-pinned default):**  
+  `macmedia://pair?host=192.168.1.42&port=8789&httpPort=8788&code=482913&name=My%20MacBook&v=1&tls=1&fp=<64-lowercase-hex-sha256>`
+  *(Legacy clients without `tls=1` / `fp` continue to use `ws://<host>:8787`; parsers must fail closed if `tls=1` is present without a valid 64-hex `fp`.)*
+- **Instant Mobile Web Remote (home Wi-Fi only):**  
   `http://192.168.1.42:8788/?code=482913&wsPort=8787`

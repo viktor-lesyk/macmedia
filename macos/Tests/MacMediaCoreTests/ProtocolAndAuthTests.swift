@@ -127,4 +127,21 @@ final class ProtocolAndAuthTests: XCTestCase {
         XCTAssertEqual(PresentationAdapter.cleanTitle("Q4 Roadmap - Google Slides"), "Q4 Roadmap")
         XCTAssertEqual(PresentationAdapter.cleanTitle("LaunchDeck.pptx"), "LaunchDeck")
     }
+
+    func testTLSFingerprintHelpersAndDefaultWSSPort() {
+        XCTAssertEqual(MacMediaProtocol.defaultWSSPort, 8789)
+        let sampleDER = Data([0x30, 0x82, 0x01, 0x0A, 0x02, 0x01, 0x01])
+        let fp = TLSIdentityManager.sha256Fingerprint(ofDER: sampleDER)
+        XCTAssertEqual(fp.count, 64)
+        XCTAssertEqual(fp, fp.lowercased())
+
+        let pem = """
+        -----BEGIN CERTIFICATE-----
+        \(sampleDER.base64EncodedString())
+        -----END CERTIFICATE-----
+        """
+        XCTAssertEqual(TLSIdentityManager.derData(fromPEM: pem), sampleDER)
+        XCTAssertEqual(TLSIdentityManager.sha256Fingerprint(ofDER: TLSIdentityManager.derData(fromPEM: pem)!), fp)
+        XCTAssertNil(TLSIdentityManager.derData(fromPEM: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----"))
+    }
 }

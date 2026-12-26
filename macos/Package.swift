@@ -22,7 +22,8 @@ let package = Package(
                 .linkedFramework("AudioToolbox", .when(platforms: [.macOS])),
                 .linkedFramework("CoreAudio", .when(platforms: [.macOS])),
                 .linkedFramework("CoreGraphics", .when(platforms: [.macOS])),
-                .linkedFramework("CryptoKit", .when(platforms: [.macOS]))
+                .linkedFramework("CryptoKit", .when(platforms: [.macOS])),
+                .linkedFramework("Security", .when(platforms: [.macOS]))
             ]
         ),
         .executableTarget(

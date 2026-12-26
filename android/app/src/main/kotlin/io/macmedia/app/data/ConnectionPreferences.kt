@@ -18,6 +18,8 @@ data class SavedConnection(
     val serverName: String = "",
     val deviceId: String = "",
     val token: String = "",
+    val tlsEnabled: Boolean = false,
+    val certFingerprint: String = "",
     val volumeKeysForSlides: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val updateRepo: String = "viktor-lesyk/macmedia",
@@ -34,6 +36,8 @@ class ConnectionPreferences(private val context: Context) {
         val SERVER_NAME = stringPreferencesKey("server_name")
         val DEVICE_ID = stringPreferencesKey("device_id")
         val TOKEN = stringPreferencesKey("token")
+        val TLS_ENABLED = booleanPreferencesKey("tls_enabled")
+        val CERT_FINGERPRINT = stringPreferencesKey("cert_fingerprint")
         val VOLUME_KEYS_SLIDES = booleanPreferencesKey("volume_keys_slides")
         val HAPTICS = booleanPreferencesKey("haptics")
         val UPDATE_REPO = stringPreferencesKey("update_repo")
@@ -48,6 +52,8 @@ class ConnectionPreferences(private val context: Context) {
             serverName = prefs[Keys.SERVER_NAME] ?: "",
             deviceId = prefs[Keys.DEVICE_ID] ?: "",
             token = prefs[Keys.TOKEN] ?: "",
+            tlsEnabled = prefs[Keys.TLS_ENABLED] ?: false,
+            certFingerprint = prefs[Keys.CERT_FINGERPRINT] ?: "",
             volumeKeysForSlides = prefs[Keys.VOLUME_KEYS_SLIDES] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
             updateRepo = prefs[Keys.UPDATE_REPO] ?: "viktor-lesyk/macmedia",
@@ -55,7 +61,16 @@ class ConnectionPreferences(private val context: Context) {
         )
     }
 
-    suspend fun savePairedHost(host: String, port: Int, httpPort: Int, serverName: String, deviceId: String, token: String) {
+    suspend fun savePairedHost(
+        host: String,
+        port: Int,
+        httpPort: Int,
+        serverName: String,
+        deviceId: String,
+        token: String,
+        tlsEnabled: Boolean = false,
+        certFingerprint: String = ""
+    ) {
         context.macMediaDataStore.edit { prefs ->
             prefs[Keys.HOST] = host
             prefs[Keys.PORT] = port
@@ -63,6 +78,8 @@ class ConnectionPreferences(private val context: Context) {
             prefs[Keys.SERVER_NAME] = serverName
             prefs[Keys.DEVICE_ID] = deviceId
             prefs[Keys.TOKEN] = token
+            prefs[Keys.TLS_ENABLED] = tlsEnabled
+            prefs[Keys.CERT_FINGERPRINT] = certFingerprint
         }
     }
 
@@ -70,6 +87,8 @@ class ConnectionPreferences(private val context: Context) {
         context.macMediaDataStore.edit { prefs ->
             prefs.remove(Keys.TOKEN)
             prefs.remove(Keys.DEVICE_ID)
+            prefs.remove(Keys.TLS_ENABLED)
+            prefs.remove(Keys.CERT_FINGERPRINT)
         }
     }
 

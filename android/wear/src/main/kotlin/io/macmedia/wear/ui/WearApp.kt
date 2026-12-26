@@ -1,5 +1,7 @@
 package io.macmedia.wear.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +52,8 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import io.macmedia.protocol.WearPaths
 import io.macmedia.wear.WearBridgeClient
+import io.macmedia.wear.WearHidController
+import io.macmedia.wear.WearHidState
 import io.macmedia.wear.WearStateStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,7 +61,13 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WearApp(bridge: WearBridgeClient) {
+    val context = LocalContext.current
     val state by WearStateStore.state.collectAsState()
+    val hid = remember(context) { WearHidController(context.applicationContext) }
+    val hidState by hid.state.collectAsState()
+    val hidMessage by hid.message.collectAsState()
+    var showNoServer by remember { mutableStateOf(false) }
+
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -67,8 +79,30 @@ fun WearApp(bridge: WearBridgeClient) {
         }
     }
 
+    val btPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) {
+            hid.start()
+        }
+    }
+
+    DisposableEffect(hid) {
+        onDispose { hid.release() }
+    }
+
     LaunchedEffect(Unit) {
         bridge.requestRefresh()
+    }
+
+    fun launchNoServer() {
+        showNoServer = true
+        val perms = WearHidController.requiredPermissions()
+        if (!WearHidController.hasBluetoothPermissions(context) && perms.isNotEmpty()) {
+            btPermLauncher.launch(perms)
+        } else {
+            hid.start()
+        }
     }
 
     MaterialTheme {
@@ -76,17 +110,113 @@ fun WearApp(bridge: WearBridgeClient) {
         // HorizontalPager off-screen inside a Column (which caused a black screen).
         Scaffold(
             timeText = { TimeText() },
-            pageIndicator = { HorizontalPageIndicator(pageIndicatorState = indicatorState) },
+            pageIndicator = {
+                if (!showNoServer) {
+                    HorizontalPageIndicator(pageIndicatorState = indicatorState)
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
-                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            if (showNoServer) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .padding(horizontal = 18.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+                ) {
+                    when (hidState) {
+                        WearHidState.CONNECTED -> {
+                            Text("No-Server BT", style = MaterialTheme.typography.title3, color = Color.White)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        hid.sendKey(WearHidController.KEY_LEFT)
+                                    },
+                                    colors = ButtonDefaults.secondaryButtonColors(),
+                                    modifier = Modifier.size(44.dp)
+                                ) { Text("←") }
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        hid.sendKey(WearHidController.KEY_RIGHT)
+                                    },
+                                    modifier = Modifier.size(54.dp)
+                                ) { Text("→") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CompactChip(onClick = { hid.sendKey(WearHidController.KEY_B) }, label = { Text("Black") })
+                                CompactChip(onClick = { hid.sendPlayPause() }, label = { Text("Play") })
+                            }
+                            CompactChip(
+                                onClick = {
+                                    hid.stop()
+                                    showNoServer = false
+                                },
+                                label = { Text("Back") }
+                            )
+                        }
+                        WearHidState.READY -> {
+                            Text(
+                                "Pair this watch in your laptop's Bluetooth settings.",
+                                style = MaterialTheme.typography.caption1,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            CompactChip(
+                                onClick = {
+                                    hid.stop()
+                                    showNoServer = false
+                                },
+                                label = { Text("Back") }
+                            )
+                        }
+                        WearHidState.STARTING -> {
+                            Text(
+                                "Starting Bluetooth remote…",
+                                style = MaterialTheme.typography.caption1,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            CompactChip(
+                                onClick = {
+                                    hid.stop()
+                                    showNoServer = false
+                                },
+                                label = { Text("Cancel") }
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = hidMessage ?: WearHidController.UNSUPPORTED_MESSAGE,
+                                style = MaterialTheme.typography.caption1,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            CompactChip(
+                                onClick = {
+                                    hid.stop()
+                                    showNoServer = false
+                                },
+                                label = { Text("OK") }
+                            )
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                ) {
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     if (page == 0) {
                         // Page 1: Media controls (YouTube Chrome / Spotify / Music)
                         Column(
@@ -178,9 +308,9 @@ fun WearApp(bridge: WearBridgeClient) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 18.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceEvenly
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                         ) {
                             Text(
                                 text = "%02d:%02d".format(elapsed / 60, elapsed % 60),
@@ -198,7 +328,7 @@ fun WearApp(bridge: WearBridgeClient) {
                                         scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "PREV_SLIDE") }
                                     },
                                     colors = ButtonDefaults.secondaryButtonColors(),
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Text("←")
                                 }
@@ -207,7 +337,7 @@ fun WearApp(bridge: WearBridgeClient) {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "NEXT_SLIDE") }
                                     },
-                                    modifier = Modifier.size(60.dp)
+                                    modifier = Modifier.size(52.dp)
                                 ) {
                                     Text("→")
                                 }
@@ -225,10 +355,15 @@ fun WearApp(bridge: WearBridgeClient) {
                                     label = { Text("Black", maxLines = 1) }
                                 )
                             }
+                            CompactChip(
+                                onClick = { launchNoServer() },
+                                label = { Text("No-Server", maxLines = 1) }
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
 }

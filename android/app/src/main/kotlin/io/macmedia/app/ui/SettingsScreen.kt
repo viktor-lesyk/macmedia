@@ -166,7 +166,12 @@ fun SettingsScreen(repository: RemoteRepository) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Paired Mac", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (saved.isPaired) "${saved.serverName} (${saved.host}:${saved.port})" else "No paired Mac",
+                    if (saved.isPaired) {
+                        val sec = if (saved.tlsEnabled) "Encrypted" else "Home Wi-Fi (unencrypted)"
+                        "${saved.serverName} (${saved.host}:${saved.port}) · $sec"
+                    } else {
+                        "No paired Mac"
+                    },
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (saved.isPaired) {

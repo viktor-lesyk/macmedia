@@ -4,16 +4,34 @@ import MacMediaCore
 public struct MenuBarView: View {
     @ObservedObject var controller: AppController
     @ObservedObject var updater: UpdateManager
-    @State private var qrMode: Int = 0 // 0 = Web Remote (instant), 1 = Android App
+    @State private var qrMode: Int = 1 // 0 = Web Remote (Home Wi-Fi), 1 = Android App (Encrypted)
     @State private var showDiagnostics: Bool = false
     @State private var showUpdaterToken: Bool = false
+    @State private var showSetupGuide: Bool = false
 
     public init(controller: AppController) {
         self.controller = controller
         self.updater = controller.updater
     }
 
+    private var setupReadyCount: Int {
+        var count = 0
+        if controller.permissions.accessibility { count += 1 }
+        if controller.permissions.screenRecording ?? false { count += 1 }
+        if controller.permissions.chromeJavaScript { count += 1 }
+        if controller.permissions.mediaControlCli { count += 1 }
+        return count
+    }
+
     public var body: some View {
+        if showSetupGuide {
+            SetupGuideView(controller: controller, onBack: { showSetupGuide = false })
+        } else {
+            mainBody
+        }
+    }
+
+    private var mainBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack {
@@ -55,15 +73,28 @@ public struct MenuBarView: View {
                 .help("Refresh network interfaces & status")
             }
 
-            // QR mode picker
-            Picker("QR Mode", selection: $qrMode) {
-                Text("Web Remote (Instant)").tag(0)
-                Text("Android App").tag(1)
+            // QR mode picker (Browser Remote hidden when Public Wi-Fi protection is active)
+            if controller.allowLegacyInsecure {
+                Picker("QR Mode", selection: $qrMode) {
+                    Text("Android App").tag(1)
+                    Text("Web Remote").tag(0)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+            } else {
+                HStack(spacing: 5) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    Text("Android App QR · Public Wi-Fi Protection ON")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.green)
+                    Spacer()
+                }
             }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
 
-            let qrString = (qrMode == 0) ? controller.webRemoteURL() : controller.androidPairingURI()
+            let effectiveQRMode = (qrMode == 0 && !controller.allowLegacyInsecure) ? 1 : qrMode
+            let qrString = (effectiveQRMode == 0) ? controller.webRemoteURL() : controller.androidPairingURI()
 
             HStack(alignment: .center, spacing: 12) {
                 if let img = QRCodeGenerator.makeImage(from: qrString, size: 130) {
@@ -76,29 +107,72 @@ public struct MenuBarView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Pairing code")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text("Pairing code")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if effectiveQRMode == 1 && controller.isTLSAvailable {
+                            Label("Encrypted", systemImage: "lock.fill")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.green)
+                        }
+                    }
                     Text(controller.pairingCode)
                         .font(.system(size: 24, weight: .bold, design: .monospaced))
                     HStack(spacing: 6) {
                         Button("New code") { controller.rotatePairingCode() }
                             .controlSize(.small)
-                        Button("Copy URL") { controller.copyToClipboard(qrString) }
+                        Button("Copy URL") { controller.copyToClipboard(qrString, label: "Copied pairing URL") }
                             .controlSize(.small)
                     }
-                    Text(qrMode == 0 ? "Scan with Pixel Camera\nfor instant Chrome remote" : "Scan inside MacMedia\nAndroid app")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        effectiveQRMode == 0
+                            ? "Scan with Phone Camera\n(Home Wi-Fi browser link)"
+                            : (controller.isTLSAvailable ? "Scan inside MacMedia app\n(pinned encrypted link)" : "Scan inside MacMedia\nAndroid app")
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
+            }
+
+            // Plain-English toggle for legacy HTTP/WS vs encrypted-only public Wi-Fi protection
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("Allow Browser Remote (Home Wi-Fi only)", isOn: Binding(
+                    get: { controller.allowLegacyInsecure },
+                    set: { controller.setAllowLegacyInsecure($0) }
+                ))
+                .font(.caption)
+                .toggleStyle(.checkbox)
+                .disabled(!controller.isTLSAvailable)
+
+                Text(
+                    controller.allowLegacyInsecure
+                        ? "Keeps the browser link & older app connections on. Turn off on hotel or conference Wi-Fi."
+                        : "Public Wi-Fi protection is ON — only encrypted app connections are allowed."
+                )
+                .font(.caption2)
+                .foregroundStyle(controller.allowLegacyInsecure ? Color.secondary : Color.green)
             }
 
             Divider()
 
-            // Permissions checklist
+            // Permissions checklist + Setup Guide entry point
             VStack(alignment: .leading, spacing: 4) {
-                Text("Setup Status")
-                    .font(.caption.weight(.semibold))
+                HStack {
+                    Text("Setup Status")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Button(action: { showSetupGuide = true }) {
+                        HStack(spacing: 4) {
+                            Text("Setup Guide")
+                            Text("\(setupReadyCount)/4")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(setupReadyCount == 4 ? Color.green : Color.orange)
+                        }
+                    }
+                    .controlSize(.mini)
+                }
                 permissionRow("media-control CLI", ok: controller.permissions.mediaControlCli, hint: "brew install media-control")
                 HStack {
                     permissionRow("Accessibility", ok: controller.permissions.accessibility, hint: "Slides & media keys")
@@ -264,6 +338,11 @@ public struct MenuBarView: View {
         .onAppear {
             controller.refreshInterfaces()
             controller.refreshState()
+        }
+        .onChange(of: controller.allowLegacyInsecure) { enabled in
+            if !enabled && qrMode == 0 {
+                qrMode = 1
+            }
         }
     }
 

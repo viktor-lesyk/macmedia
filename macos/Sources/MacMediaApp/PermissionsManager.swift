@@ -38,6 +38,18 @@ public enum PermissionsManager {
         }
     }
 
+    public static func openChrome() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        }
+    }
+
+    public static func openTerminal() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        }
+    }
+
     public static func snapshot(mediaControlAvailable: Bool, chromeJsEnabled: Bool) -> PermissionSnapshot {
         PermissionSnapshot(
             accessibility: isAccessibilityTrusted(prompt: false),

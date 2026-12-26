@@ -220,10 +220,20 @@ public protocol MediaAdapter: AnyObject, Sendable {
 
 public enum ShellRunner {
     @discardableResult
-    public static func run(executable: String, arguments: [String] = [], timeout: TimeInterval = 4.0) -> (status: Int32, stdout: String, stderr: String) {
+    public static func run(
+        executable: String,
+        arguments: [String] = [],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval = 4.0
+    ) -> (status: Int32, stdout: String, stderr: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        if let environment {
+            var merged = ProcessInfo.processInfo.environment
+            for (k, v) in environment { merged[k] = v }
+            process.environment = merged
+        }
 
         let outPipe = Pipe()
         let errPipe = Pipe()

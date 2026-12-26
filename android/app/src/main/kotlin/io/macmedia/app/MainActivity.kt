@@ -53,7 +53,14 @@ class MainActivity : ComponentActivity() {
         val target = PairingUriParser.parse(raw) ?: return
         val code = target.code ?: return
         val repo = (application as MacMediaApplication).repository
-        repo.pairWithCode(target.host, target.port, target.httpPort, code)
+        repo.pairWithCode(
+            host = target.host,
+            port = target.port,
+            httpPort = target.httpPort,
+            code = code,
+            tlsEnabled = target.tlsEnabled,
+            certFingerprint = target.certFingerprint
+        )
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

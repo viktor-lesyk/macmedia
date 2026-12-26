@@ -93,7 +93,8 @@
             "accessibility": { "type": "boolean" },
             "chromeJavaScript": { "type": "boolean" },
             "mediaControlCli": { "type": "boolean" },
-            "automation": { "type": ["boolean", "null"] }
+            "automation": { "type": ["boolean", "null"] },
+            "screenRecording": { "type": ["boolean", "null"] }
           }
         }
       }

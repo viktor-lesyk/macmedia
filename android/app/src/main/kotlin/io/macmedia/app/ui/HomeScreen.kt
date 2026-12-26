@@ -34,13 +34,18 @@ import io.macmedia.app.data.RemoteRepository
 import io.macmedia.protocol.PairingUriParser
 
 @Composable
-fun HomeScreen(repository: RemoteRepository) {
+fun HomeScreen(
+    repository: RemoteRepository,
+    onOpenNoServerRemote: () -> Unit
+) {
     val status by repository.status.collectAsState()
     val saved by repository.saved.collectAsState()
     val discovered by repository.discovery.discovered.collectAsState()
 
     var host by remember(saved.host) { mutableStateOf(saved.host) }
     var port by remember(saved.port) { mutableStateOf(saved.port.toString()) }
+    var tlsEnabled by remember(saved.tlsEnabled) { mutableStateOf(saved.tlsEnabled) }
+    var certFingerprint by remember(saved.certFingerprint) { mutableStateOf(saved.certFingerprint) }
     var code by remember { mutableStateOf("") }
 
     val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -48,9 +53,18 @@ fun HomeScreen(repository: RemoteRepository) {
         val parsed = PairingUriParser.parse(raw) ?: return@rememberLauncherForActivityResult
         host = parsed.host
         port = parsed.port.toString()
+        tlsEnabled = parsed.tlsEnabled
+        certFingerprint = parsed.certFingerprint.orEmpty()
         if (!parsed.code.isNullOrBlank()) {
             code = parsed.code!!
-            repository.pairWithCode(parsed.host, parsed.port, parsed.httpPort, parsed.code!!)
+            repository.pairWithCode(
+                host = parsed.host,
+                port = parsed.port,
+                httpPort = parsed.httpPort,
+                code = parsed.code!!,
+                tlsEnabled = parsed.tlsEnabled,
+                certFingerprint = parsed.certFingerprint
+            )
         }
     }
 
@@ -66,7 +80,10 @@ fun HomeScreen(repository: RemoteRepository) {
                 Text("Connection Status", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = when (status) {
-                        ConnectionStatus.AUTHENTICATED -> "Connected to ${saved.serverName} (${saved.host}:${saved.port})"
+                        ConnectionStatus.AUTHENTICATED -> {
+                            val secLabel = if (saved.tlsEnabled) "Encrypted" else "Home Wi-Fi"
+                            "Connected to ${saved.serverName} (${saved.host}:${saved.port} · $secLabel)"
+                        }
                         ConnectionStatus.CONNECTING -> "Connecting to ${host.ifBlank { "Mac" }}…"
                         ConnectionStatus.PAIR_REQUIRED -> "Pairing required — scan QR or enter 6-digit code"
                         ConnectionStatus.DISCONNECTED -> "Not connected"
@@ -102,10 +119,13 @@ fun HomeScreen(repository: RemoteRepository) {
                             onClick = {
                                 host = mac.host
                                 port = mac.port.toString()
+                                tlsEnabled = mac.tlsEnabled
+                                certFingerprint = mac.certFingerprint.orEmpty()
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("${mac.displayName} (${mac.host})")
+                            val badge = if (mac.tlsEnabled) " · Encrypted" else ""
+                            Text("${mac.displayName} (${mac.host}$badge)")
                         }
                     }
                 }
@@ -117,7 +137,11 @@ fun HomeScreen(repository: RemoteRepository) {
                 Text("Manual Pair (Wi-Fi or Tailscale)", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = host,
-                    onValueChange = { host = it },
+                    onValueChange = {
+                        host = it
+                        tlsEnabled = false
+                        certFingerprint = ""
+                    },
                     label = { Text("Mac IP or Tailscale hostname") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -125,7 +149,11 @@ fun HomeScreen(repository: RemoteRepository) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = port,
-                        onValueChange = { port = it.filter(Char::isDigit) },
+                        onValueChange = {
+                            port = it.filter(Char::isDigit)
+                            tlsEnabled = false
+                            certFingerprint = ""
+                        },
                         label = { Text("WS Port") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -143,12 +171,36 @@ fun HomeScreen(repository: RemoteRepository) {
                 Spacer(Modifier.height(4.dp))
                 Button(
                     onClick = {
-                        repository.pairWithCode(host, port.toIntOrNull() ?: 8787, 8788, code)
+                        repository.pairWithCode(
+                            host = host,
+                            port = port.toIntOrNull() ?: if (tlsEnabled) 8789 else 8787,
+                            httpPort = 8788,
+                            code = code,
+                            tlsEnabled = tlsEnabled,
+                            certFingerprint = certFingerprint.ifBlank { null }
+                        )
                     },
                     enabled = host.isNotBlank() && code.length == 6,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Pair with Mac")
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Presenting on a borrowed laptop?", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Use No-Server Bluetooth mode to control slides, media, and mouse with nothing installed on the laptop.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onOpenNoServerRemote,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open No-Server Remote")
                 }
             }
         }

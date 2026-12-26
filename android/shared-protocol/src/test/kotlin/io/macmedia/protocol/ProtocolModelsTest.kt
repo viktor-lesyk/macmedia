@@ -19,6 +19,26 @@ class ProtocolModelsTest {
         assertEquals(8788, target?.httpPort)
         assertEquals("482913", target?.code)
         assertEquals("My MacBook", target?.serverName)
+        assertFalse(target?.tlsEnabled ?: true)
+        assertNull(target?.certFingerprint)
+    }
+
+    @Test
+    fun parsesTlsPinnedPairingUriAndNormalizesFingerprint() {
+        val fpLower = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val fpUpperColon = fpLower.uppercase().chunked(2).joinToString(":")
+        val target = PairingUriParser.parse(
+            "macmedia://pair?host=192.168.1.42&port=8789&httpPort=8788&code=482913&name=My%20MacBook&v=1&tls=1&fp=$fpUpperColon"
+        )
+        assertNotNull(target)
+        assertEquals(8789, target?.port)
+        assertTrue(target?.tlsEnabled == true)
+        assertEquals(fpLower, target?.certFingerprint)
+
+        // Fail closed when tls=1 is missing or has an invalid fingerprint.
+        assertNull(PairingUriParser.parse("macmedia://pair?host=192.168.1.42&port=8789&code=482913&tls=1"))
+        assertNull(PairingUriParser.parse("macmedia://pair?host=192.168.1.42&port=8789&code=482913&tls=1&fp=nothex"))
+        assertNull(PairingUriParser.parse("macmedia://pair?host=192.168.1.42&port=8789&code=482913&fp=1234"))
     }
 
     @Test

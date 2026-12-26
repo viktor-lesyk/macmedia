@@ -1,20 +1,28 @@
 import Foundation
 import Network
+import Security
 import Darwin
 import MacMediaCore
 
-/// Dual local server:
-/// 1. Native WebSocket server on port 8787 using `NWProtocolWebSocket` + Bonjour `_macmedia._tcp`.
-/// 2. Lightweight HTTP/1.1 server on port 8788 serving `/health` and the embedded zero-install Web Remote PWA.
+/// Local companion server:
+/// 1. Encrypted WebSocket server (`wss://`) on port 8789 using `NWProtocolTLS` + self-signed identity (pinned via QR SHA-256).
+/// 2. Optional legacy cleartext WebSocket (`ws://`, :8787) and HTTP Web Remote (`http://`, :8788) gated by
+///    `allowLegacyInsecure` ("Allow Browser Remote (Home Wi-Fi only)") so public Wi-Fi users can disable them.
+/// 3. Bonjour `_macmedia._tcp` advertisement (attached to the WSS listener when TLS is available).
 public final class NetworkServer: @unchecked Sendable {
     public let wsPort: UInt16
+    public let wssPort: UInt16
     public let httpPort: UInt16
     private let serviceName: String
     private let router: CommandRouter
+    private let tlsIdentity: TLSIdentity?
     private let onLog: (String) -> Void
     private let onClientCountChanged: (Int) -> Void
 
     private let queue = DispatchQueue(label: "io.macmedia.network", qos: .userInitiated)
+    private var isStarted: Bool = false
+    private var allowLegacyInsecure: Bool
+    private var wssListener: NWListener?
     private var wsListener: NWListener?
     private var httpListener: NWListener?
     private var clients: [UUID: ClientEntry] = [:]
@@ -22,38 +30,59 @@ public final class NetworkServer: @unchecked Sendable {
     private final class ClientEntry {
         let id = UUID()
         let connection: NWConnection
+        let isTLS: Bool
         var session = ClientSessionState()
-        init(connection: NWConnection) {
+
+        init(connection: NWConnection, isTLS: Bool) {
             self.connection = connection
+            self.isTLS = isTLS
         }
     }
 
     public init(
         serviceName: String,
         wsPort: UInt16 = MacMediaProtocol.defaultWebSocketPort,
+        wssPort: UInt16 = MacMediaProtocol.defaultWSSPort,
         httpPort: UInt16 = MacMediaProtocol.defaultHTTPPort,
+        tlsIdentity: TLSIdentity?,
+        allowLegacyInsecure: Bool = true,
         router: CommandRouter,
         onLog: @escaping (String) -> Void,
         onClientCountChanged: @escaping (Int) -> Void
     ) {
         self.serviceName = serviceName
         self.wsPort = wsPort
+        self.wssPort = wssPort
         self.httpPort = httpPort
+        self.tlsIdentity = tlsIdentity
+        self.allowLegacyInsecure = allowLegacyInsecure
         self.router = router
         self.onLog = onLog
         self.onClientCountChanged = onClientCountChanged
     }
 
     public func start() {
-        startWebSocketListener()
-        startHTTPListener()
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.isStarted = true
+            if self.tlsIdentity != nil {
+                self.startWebSocketListenerLocked(useTLS: true)
+            }
+            if self.allowLegacyInsecure || self.tlsIdentity == nil {
+                self.startWebSocketListenerLocked(useTLS: false)
+                self.startHTTPListenerLocked()
+            }
+        }
     }
 
     public func stop() {
         queue.async { [weak self] in
             guard let self else { return }
+            self.isStarted = false
+            self.wssListener?.cancel()
             self.wsListener?.cancel()
             self.httpListener?.cancel()
+            self.wssListener = nil
             self.wsListener = nil
             self.httpListener = nil
             for (_, entry) in self.clients {
@@ -61,6 +90,47 @@ public final class NetworkServer: @unchecked Sendable {
             }
             self.clients.removeAll()
             self.onClientCountChanged(0)
+        }
+    }
+
+    public func setLegacyInsecureEnabled(_ enabled: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard self.allowLegacyInsecure != enabled else { return }
+            self.allowLegacyInsecure = enabled
+
+            if self.tlsIdentity != nil, let wssListener = self.wssListener {
+                wssListener.service = self.makeBonjourService(includeLegacy: enabled)
+            }
+
+            guard self.isStarted else { return }
+            if enabled {
+                if self.wsListener == nil {
+                    self.startWebSocketListenerLocked(useTLS: false)
+                }
+                if self.httpListener == nil {
+                    self.startHTTPListenerLocked()
+                }
+                self.onLog("Browser Remote (home Wi-Fi) enabled on :\(self.httpPort) / ws://:\(self.wsPort)")
+            } else {
+                // Keep encrypted wss:// clients running; drop only unencrypted listeners & clients.
+                guard self.tlsIdentity != nil else {
+                    self.onLog("TLS unavailable — keeping legacy ws:// enabled")
+                    return
+                }
+                self.wsListener?.cancel()
+                self.wsListener = nil
+                self.httpListener?.cancel()
+                self.httpListener = nil
+
+                let unencrypted = self.clients.values.filter { !$0.isTLS }
+                for entry in unencrypted {
+                    entry.connection.cancel()
+                    self.clients.removeValue(forKey: entry.id)
+                }
+                self.onClientCountChanged(self.clients.count)
+                self.onLog("Public Wi-Fi protection enabled — stopped :\(self.wsPort) and :\(self.httpPort) (wss://:\(self.wssPort) active)")
+            }
         }
     }
 
@@ -94,9 +164,46 @@ public final class NetworkServer: @unchecked Sendable {
         }
     }
 
-    private func startWebSocketListener() {
-        guard let port = NWEndpoint.Port(rawValue: wsPort) else { return }
-        let parameters = NWParameters.tcp
+    private func makeBonjourService(includeLegacy: Bool) -> NWListener.Service {
+        var record: [String: String] = [
+            "v": "\(MacMediaProtocol.version)",
+            "name": serviceName
+        ]
+        if let tlsIdentity {
+            record["tls"] = "1"
+            record["wssPort"] = "\(wssPort)"
+            record["fp"] = tlsIdentity.fingerprintSHA256Hex
+        }
+        if includeLegacy || tlsIdentity == nil {
+            record["wsPort"] = "\(wsPort)"
+            record["httpPort"] = "\(httpPort)"
+        }
+        return NWListener.Service(
+            name: serviceName,
+            type: MacMediaProtocol.bonjourServiceType,
+            txtRecord: NWTXTRecord(record)
+        )
+    }
+
+    private func startWebSocketListenerLocked(useTLS: Bool) {
+        let portNumber = useTLS ? wssPort : wsPort
+        guard let port = NWEndpoint.Port(rawValue: portNumber) else { return }
+
+        let parameters: NWParameters
+        if useTLS {
+            guard let tlsIdentity,
+                  let secIdentity = sec_identity_create(tlsIdentity.identity) else {
+                onLog("Failed to wrap TLS identity for wss://:\(wssPort)")
+                return
+            }
+            let tlsOptions = NWProtocolTLS.Options()
+            sec_protocol_options_set_local_identity(tlsOptions.securityProtocolOptions, secIdentity)
+            sec_protocol_options_set_min_tls_protocol_version(tlsOptions.securityProtocolOptions, .TLSv12)
+            parameters = NWParameters(tls: tlsOptions, tcp: NWProtocolTCP.Options())
+        } else {
+            parameters = NWParameters.tcp
+        }
+
         parameters.allowLocalEndpointReuse = true
         let wsOptions = NWProtocolWebSocket.Options()
         wsOptions.autoReplyPing = true
@@ -104,37 +211,45 @@ public final class NetworkServer: @unchecked Sendable {
 
         do {
             let listener = try NWListener(using: parameters, on: port)
-            let txt = NWTXTRecord(["v": "\(MacMediaProtocol.version)", "name": serviceName, "httpPort": "\(httpPort)"])
-            listener.service = NWListener.Service(name: serviceName, type: MacMediaProtocol.bonjourServiceType, txtRecord: txt)
+            let advertiseHere = useTLS || tlsIdentity == nil
+            if advertiseHere {
+                listener.service = makeBonjourService(includeLegacy: allowLegacyInsecure)
+            }
 
+            let schemeLabel = useTLS ? "wss://" : "ws://"
             listener.stateUpdateHandler = { [weak self] state in
                 guard let self else { return }
                 switch state {
                 case .ready:
-                    self.onLog("WebSocket server listening on :\(self.wsPort) (Bonjour \(MacMediaProtocol.bonjourServiceType))")
+                    let bonjourNote = advertiseHere ? " (Bonjour \(MacMediaProtocol.bonjourServiceType))" : ""
+                    self.onLog("\(schemeLabel) WebSocket server listening on :\(portNumber)\(bonjourNote)")
                 case .failed(let error):
-                    self.onLog("WebSocket listener failed: \(error.localizedDescription)")
+                    self.onLog("\(schemeLabel) listener failed: \(error.localizedDescription)")
                 default:
                     break
                 }
             }
 
             listener.newConnectionHandler = { [weak self] connection in
-                self?.acceptWebSocketClient(connection)
+                self?.acceptWebSocketClient(connection, isTLS: useTLS)
             }
 
             listener.start(queue: queue)
-            wsListener = listener
+            if useTLS {
+                wssListener = listener
+            } else {
+                wsListener = listener
+            }
         } catch {
-            onLog("Failed to start WebSocket listener: \(error.localizedDescription)")
+            onLog("Failed to start \(useTLS ? "wss://" : "ws://") listener: \(error.localizedDescription)")
         }
     }
 
-    private func acceptWebSocketClient(_ connection: NWConnection) {
-        let entry = ClientEntry(connection: connection)
+    private func acceptWebSocketClient(_ connection: NWConnection, isTLS: Bool) {
+        let entry = ClientEntry(connection: connection, isTLS: isTLS)
         clients[entry.id] = entry
         onClientCountChanged(clients.count)
-        onLog("Client connected (\(connection.endpoint))")
+        onLog("Client connected (\(isTLS ? "TLS" : "LAN"), \(connection.endpoint))")
 
         connection.stateUpdateHandler = { [weak self, weak entry] state in
             guard let self, let entry else { return }
@@ -195,7 +310,7 @@ public final class NetworkServer: @unchecked Sendable {
         connection.send(content: data, contentContext: ctx, isComplete: true, completion: .idempotent)
     }
 
-    private func startHTTPListener() {
+    private func startHTTPListenerLocked() {
         guard let port = NWEndpoint.Port(rawValue: httpPort) else { return }
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true

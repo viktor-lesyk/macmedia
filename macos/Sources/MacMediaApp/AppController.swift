@@ -14,14 +14,18 @@ public final class AppController: ObservableObject {
     @Published public var selectedAddress: String = "127.0.0.1"
     @Published public var permissions: PermissionSnapshot = PermissionSnapshot(accessibility: false, chromeJavaScript: false, mediaControlCli: false)
     @Published public var activeTrackSummary: String = "No active media"
+    @Published public var allowLegacyInsecure: Bool
     @Published public var logs: [String] = []
 
     public let loginItem = LoginItemManager()
     public let updater = UpdateManager()
     public let serverName: String
     public let wsPort: UInt16 = MacMediaProtocol.defaultWebSocketPort
+    public let wssPort: UInt16 = MacMediaProtocol.defaultWSSPort
     public let httpPort: UInt16 = MacMediaProtocol.defaultHTTPPort
 
+    private static let allowLegacyDefaultsKey = "macmedia.allowLegacyInsecure"
+    private let tlsIdentity: TLSIdentity?
     private let deviceStore: DeviceStore
     private let media: MediaAggregator
     private let presentation: PresentationAdapter
@@ -29,8 +33,20 @@ public final class AppController: ObservableObject {
     private var router: CommandRouter?
     private var server: NetworkServer?
 
+    public var isTLSAvailable: Bool { tlsIdentity != nil }
+    public var tlsFingerprintShort: String? { tlsIdentity?.shortFingerprint }
+
     public init() {
         self.serverName = Host.current().localizedName ?? "MacBook"
+        let savedLegacy = UserDefaults.standard.object(forKey: Self.allowLegacyDefaultsKey) as? Bool ?? true
+        self.allowLegacyInsecure = savedLegacy
+        var tlsErrorLog: String?
+        do {
+            self.tlsIdentity = try TLSIdentityManager.loadOrCreate()
+        } catch {
+            self.tlsIdentity = nil
+            tlsErrorLog = "TLS setup unavailable (falling back to ws://): \(error.localizedDescription)"
+        }
         self.deviceStore = DeviceStore()
         self.media = MediaAggregator()
         self.presentation = PresentationAdapter()
@@ -57,7 +73,10 @@ public final class AppController: ObservableObject {
         self.server = NetworkServer(
             serviceName: serverName,
             wsPort: wsPort,
+            wssPort: wssPort,
             httpPort: httpPort,
+            tlsIdentity: tlsIdentity,
+            allowLegacyInsecure: savedLegacy,
             router: builtRouter,
             onLog: { [weak self] line in
                 Task { @MainActor in self?.appendLog(line) }
@@ -66,6 +85,12 @@ public final class AppController: ObservableObject {
                 Task { @MainActor in self?.connectedClients = count }
             }
         )
+
+        if let tlsErrorLog {
+            appendLog(tlsErrorLog)
+        } else if let fp = tlsIdentity?.shortFingerprint {
+            appendLog("TLS ready (SHA-256 \(fp)…)")
+        }
 
         media.setOnStateChanged { [weak self] snap in
             guard let self else { return }
@@ -139,8 +164,18 @@ public final class AppController: ObservableObject {
         )
     }
 
+    public func setAllowLegacyInsecure(_ enabled: Bool) {
+        let effective = isTLSAvailable ? enabled : true
+        allowLegacyInsecure = effective
+        UserDefaults.standard.set(effective, forKey: Self.allowLegacyDefaultsKey)
+        server?.setLegacyInsecureEnabled(effective)
+    }
+
     public func androidPairingURI() -> String {
         let encodedName = serverName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Mac"
+        if let tlsIdentity {
+            return "macmedia://pair?host=\(selectedAddress)&port=\(wssPort)&httpPort=\(httpPort)&code=\(pairingCode)&name=\(encodedName)&v=\(MacMediaProtocol.version)&tls=1&fp=\(tlsIdentity.fingerprintSHA256Hex)"
+        }
         return "macmedia://pair?host=\(selectedAddress)&port=\(wsPort)&httpPort=\(httpPort)&code=\(pairingCode)&name=\(encodedName)&v=\(MacMediaProtocol.version)"
     }
 
@@ -148,10 +183,10 @@ public final class AppController: ObservableObject {
         "http://\(selectedAddress):\(httpPort)/?code=\(pairingCode)&wsPort=\(wsPort)"
     }
 
-    public func copyToClipboard(_ value: String) {
+    public func copyToClipboard(_ value: String, label: String = "Copied to clipboard") {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
-        appendLog("Copied URL to clipboard")
+        appendLog(label)
     }
 
     public func requestAccessibilityPrompt() {

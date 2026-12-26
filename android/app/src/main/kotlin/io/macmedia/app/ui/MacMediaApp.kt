@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,6 +47,7 @@ fun MacMediaApp(
     onPresentationTabActiveChanged: (Boolean) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var remoteNoServerMode by rememberSaveable { mutableStateOf(false) }
     val status by repository.status.collectAsState()
     val saved by repository.saved.collectAsState()
     val error by repository.lastError.collectAsState()
@@ -104,10 +106,20 @@ fun MacMediaApp(
                 .padding(padding)
         ) {
             when (NavTab.entries[selectedTab]) {
-                NavTab.HOME -> HomeScreen(repository)
+                NavTab.HOME -> HomeScreen(
+                    repository = repository,
+                    onOpenNoServerRemote = {
+                        remoteNoServerMode = true
+                        selectedTab = NavTab.REMOTE.ordinal
+                    }
+                )
                 NavTab.MEDIA -> MediaScreen(repository)
                 NavTab.PRESENT -> PresentationScreen(repository)
-                NavTab.REMOTE -> ComputerRemoteScreen(repository)
+                NavTab.REMOTE -> ComputerRemoteScreen(
+                    repository = repository,
+                    noServerMode = remoteNoServerMode,
+                    onNoServerModeChanged = { remoteNoServerMode = it }
+                )
                 NavTab.SETTINGS -> SettingsScreen(repository)
             }
         }

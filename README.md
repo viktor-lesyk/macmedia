@@ -28,16 +28,16 @@ Both apps include built-in **GitHub Releases** updaters (no tokens needed on the
 
 See [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md) and [docs/INSTALL_TOMORROW_MORNING.md](docs/INSTALL_TOMORROW_MORNING.md) for details and troubleshooting.
 
-## Verified Status (`v0.1.1`)
+## Verified Status (`v0.2.3`)
 
 Tested live on **MacBook Pro M1 (macOS 27.2.1)** + **Pixel 6** + **OnePlus Watch 3**:
-- Native Swift menu-bar app, Bonjour discovery, QR pairing, SHA-256 token storage, CoreAudio volume (`<0.2 ms`).
-- Pixel 6 Media3 notification & lock-screen card, instant `10 → 50` volume slider, play/pause, seek, next/previous track.
+- Native Swift menu-bar app, Bonjour discovery, QR pairing, SHA-256 token storage, CoreAudio volume (`<0.2 ms`), custom app icon across macOS/Android/Wear OS.
+- Pixel 6 Media3 notification & lock-screen card, instant `10 → 50` volume slider, play/pause, seek, next/previous track on Chrome YouTube / Spotify / Apple Music.
 - OnePlus Watch 3 Mode A native media controls + volume + track switching.
-- In-app auto-updater & consistently signed GitHub Releases (`v0.1.0` → `v0.1.1`).
+- Dynamic 30/30/30 Presentation UI (`Preview · Notes · Pointer · Buttons`) with Google Slides + PowerPoint/Keynote native speaker notes, optional Screen Recording slide preview with promotion carousel, hardware volume keys, timer + Reset, blank/black screen, laser toggle (`L` / `Ctrl+L`), virtual touchpad, and zero-permission gyroscope/accelerometer Air Mouse.
+- In-app auto-updater & consistently signed GitHub Releases (`v0.1.0` → `v0.2.3`).
 
-**Known open issue:**
-- Google Slides keyboard navigation via `CGEvent` (see [docs/integrations/presentations.md](docs/integrations/presentations.md#known-issues) — ad-hoc Accessibility TCC reset after app updates and unfocused tabs).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history and [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) for upcoming work (QR-pinned TLS/WSS, visual permission onboarding, bundled `media-control`, Bluetooth HID no-server mode, and public-release roadmap).
 
 ## Repository layout
 

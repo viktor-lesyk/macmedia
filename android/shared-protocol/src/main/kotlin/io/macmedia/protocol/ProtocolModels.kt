@@ -13,6 +13,7 @@ object ProtocolConstants {
     const val BONJOUR_SERVICE_TYPE = "_macmedia._tcp."
     const val DEFAULT_WS_PORT = 8787
     const val DEFAULT_HTTP_PORT = 8788
+    const val DEFAULT_WSS_PORT = 8789
 }
 
 val MacMediaJson: Json = Json {
