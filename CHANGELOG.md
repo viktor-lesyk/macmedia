@@ -2,7 +2,9 @@
 
 All notable changes to MacMedia are documented in this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-26
+
+*(Combines all changes below with the unreleased `0.2.4` fixes — GitHub `macos-15` runner timeouts prevented `v0.2.4` from publishing separately.)*
 
 ### Added
 - **QR-pinned self-signed TLS/WSS (`:8789`):**
