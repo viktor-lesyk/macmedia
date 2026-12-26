@@ -3,6 +3,7 @@ package io.macmedia.wear.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,9 +38,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material.Button
 import androidx.wear.compose.material.ButtonDefaults
-import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.CompactChip
+import androidx.wear.compose.material.HorizontalPageIndicator
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
+import androidx.wear.compose.material.PageIndicatorState
+import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import io.macmedia.protocol.WearPaths
@@ -55,153 +59,172 @@ fun WearApp(bridge: WearBridgeClient) {
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val indicatorState = remember(pagerState) {
+        object : PageIndicatorState {
+            override val pageCount: Int get() = pagerState.pageCount
+            override val selectedPage: Int get() = pagerState.currentPage
+            override val pageOffset: Float get() = pagerState.currentPageOffsetFraction
+        }
+    }
 
     LaunchedEffect(Unit) {
         bridge.requestRefresh()
     }
 
     MaterialTheme {
-        Column(
+        // Use Wear Scaffold so TimeText overlays the top curve instead of pushing
+        // HorizontalPager off-screen inside a Column (which caused a black screen).
+        Scaffold(
+            timeText = { TimeText() },
+            pageIndicator = { HorizontalPageIndicator(pageIndicatorState = indicatorState) },
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            TimeText()
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                if (page == 0) {
-                    // Page 1: Media controls (YouTube Chrome / Spotify / Music)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        Text(
-                            text = if (state.connected) state.title else "Open Phone App",
-                            style = MaterialTheme.typography.title3,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = state.appName.ifBlank { state.serverName },
-                            style = MaterialTheme.typography.caption2,
-                            color = Color.LightGray,
-                            maxLines = 1
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                    if (page == 0) {
+                        // Page 1: Media controls (YouTube Chrome / Spotify / Music)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "PREVIOUS_TRACK") }
-                                },
-                                colors = ButtonDefaults.secondaryButtonColors(),
-                                modifier = Modifier.size(40.dp)
+                            Text(
+                                text = if (state.connected) state.title else "Open Phone App",
+                                style = MaterialTheme.typography.title3,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = state.appName.ifBlank { state.serverName },
+                                style = MaterialTheme.typography.caption2,
+                                color = Color.LightGray,
+                                maxLines = 1
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.SkipPrevious, contentDescription = "Prev")
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "PREVIOUS_TRACK") }
+                                    },
+                                    colors = ButtonDefaults.secondaryButtonColors(),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Default.SkipPrevious, contentDescription = "Prev")
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "PLAY_PAUSE") }
+                                    },
+                                    modifier = Modifier.size(52.dp)
+                                ) {
+                                    Icon(
+                                        if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = "Play/Pause"
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "NEXT_TRACK") }
+                                    },
+                                    colors = ButtonDefaults.secondaryButtonColors(),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = "Next")
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "PLAY_PAUSE") }
-                                },
-                                modifier = Modifier.size(52.dp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Button(
+                                    onClick = { scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "VOLUME_DOWN") } },
+                                    colors = ButtonDefaults.secondaryButtonColors(),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.VolumeDown, contentDescription = "Vol down", modifier = Modifier.size(18.dp))
+                                }
+                                Button(
+                                    onClick = { scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "VOLUME_UP") } },
+                                    colors = ButtonDefaults.secondaryButtonColors(),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.VolumeUp, contentDescription = "Vol up", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    } else {
+                        // Page 2: Presentation controls + live timer
+                        var running by remember { mutableStateOf(false) }
+                        var elapsed by remember { mutableIntStateOf(0) }
+                        LaunchedEffect(running) {
+                            while (running) {
+                                delay(1000L)
+                                elapsed++
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            Text(
+                                text = "%02d:%02d".format(elapsed / 60, elapsed % 60),
+                                style = MaterialTheme.typography.title2,
+                                color = Color.White
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = "Play/Pause"
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "PREV_SLIDE") }
+                                    },
+                                    colors = ButtonDefaults.secondaryButtonColors(),
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Text("←")
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "NEXT_SLIDE") }
+                                    },
+                                    modifier = Modifier.size(60.dp)
+                                ) {
+                                    Text("→")
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CompactChip(
+                                    onClick = { running = !running },
+                                    label = { Text(if (running) "Pause" else "Timer", maxLines = 1) }
+                                )
+                                CompactChip(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "BLACK_SCREEN") }
+                                    },
+                                    label = { Text("Black", maxLines = 1) }
                                 )
                             }
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "NEXT_TRACK") }
-                                },
-                                colors = ButtonDefaults.secondaryButtonColors(),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Default.SkipNext, contentDescription = "Next")
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = { scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "VOLUME_DOWN") } },
-                                colors = ButtonDefaults.secondaryButtonColors(),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.VolumeDown, contentDescription = "Vol down", modifier = Modifier.size(18.dp))
-                            }
-                            Button(
-                                onClick = { scope.launch { bridge.sendCommand(WearPaths.COMMAND_MEDIA, "VOLUME_UP") } },
-                                colors = ButtonDefaults.secondaryButtonColors(),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.VolumeUp, contentDescription = "Vol up", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                } else {
-                    // Page 2: Presentation controls + live timer
-                    var running by remember { mutableStateOf(false) }
-                    var elapsed by remember { mutableIntStateOf(0) }
-                    LaunchedEffect(running) {
-                        while (running) {
-                            delay(1000L)
-                            elapsed++
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        Text(
-                            text = "%02d:%02d".format(elapsed / 60, elapsed % 60),
-                            style = MaterialTheme.typography.title2
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                        ) {
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "PREV_SLIDE") }
-                                },
-                                colors = ButtonDefaults.secondaryButtonColors(),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Text("←")
-                            }
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "NEXT_SLIDE") }
-                                },
-                                modifier = Modifier.size(60.dp)
-                            ) {
-                                Text("→")
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Chip(
-                                onClick = { running = !running },
-                                label = { Text(if (running) "Pause" else "Timer", maxLines = 1) }
-                            )
-                            Chip(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "BLACK_SCREEN") }
-                                },
-                                label = { Text("Black", maxLines = 1) }
-                            )
                         }
                     }
                 }

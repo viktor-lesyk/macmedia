@@ -5,6 +5,7 @@ All notable changes to MacMedia are documented in this file.
 ## [0.2.4] - 2026-12-26
 
 ### Fixed
+- **Wear OS black screen:** Switched `WearApp` from `Column { TimeText(); HorizontalPager }` (where `TimeText` expanded vertically and pushed the pager completely off-screen) to Wear Compose `Scaffold(timeText = ..., pageIndicator = ...)`, added explicit white text contrast, and switched the slide action chips to `CompactChip` for round watch screens.
 - **Google Slides speaker notes spacing & paragraphs:** Replaced raw `nodeValue` DOM traversal with paragraph/bullet (`p`, `li`) `innerText` extraction (handling nested `<li><p>` and `<ol>`/`<ul>` indentation) and `innerText` fallback so spaces, paragraphs, and bullets stay intact.
 
 ### Changed
