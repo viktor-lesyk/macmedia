@@ -5,6 +5,7 @@ All notable changes to MacMedia are documented in this file.
 ## [0.2.3] - 2026-12-26
 
 ### Added
+- **App icon across all platforms:** Added Option A ("Play + Signal Waves") icon as a macOS squircle `.icns` (built via `sips` + `iconutil`), Android adaptive/round launcher icons (including monochrome themed layer), Wear OS icons, and `512×512` / `1024×1024` masters in `assets/`.
 - **Air Mouse pointer mode:** Optional zero-permission gyroscope air mouse (`Sensor.TYPE_GYROSCOPE` fused with gravity for natural yaw flat or upright, plus automatic `TYPE_ACCELEROMETER` tilt fallback) with hold-to-aim clutch, hands-free `Lock` toggle, and `Click` button inside the `Pointer` panel.
 - **Big-left / small-right slide promotion carousel:** When `nextPreviewBase64` is provided, advancing slides smoothly moves and scales the right-hand thumbnail into the main left-hand slot.
 

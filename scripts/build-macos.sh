@@ -21,6 +21,21 @@ cp "$BUILD_OUT/MacMediaApp" "$APP_BUNDLE/Contents/MacOS/MacMediaApp"
 cp "$MACOS_DIR/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 chmod +x "$APP_BUNDLE/Contents/MacOS/MacMediaApp"
 
+ICON_SRC="$MACOS_DIR/Resources/AppIcon-1024.png"
+if [[ -f "$ICON_SRC" ]]; then
+  echo "==> Building AppIcon.icns..."
+  ICONSET="$MACOS_DIR/build/AppIcon.iconset"
+  rm -rf "$ICONSET"
+  mkdir -p "$ICONSET"
+  for sz in 16 32 128 256 512; do
+    sips -z "$sz" "$sz" "$ICON_SRC" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+    sz2=$((sz * 2))
+    sips -z "$sz2" "$sz2" "$ICON_SRC" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+  rm -rf "$ICONSET"
+fi
+
 SIGN_ID="${MACOS_SIGN_IDENTITY:--}"
 if [[ "$SIGN_ID" == "-" ]]; then
   echo "==> Ad-hoc code signing (Accessibility TCC may reset across updates)..."
