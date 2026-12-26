@@ -2,6 +2,7 @@ name: Protocol & Schema Tests
 
 on:
   push:
+    branches: [main]
     paths: ["protocol/**", "scripts/**", "macos/Sources/MacMediaCore/Server/WebRemoteHTML.swift", ".github/workflows/test-protocol.yml"]
   pull_request:
     paths: ["protocol/**", "scripts/**", "macos/Sources/MacMediaCore/Server/WebRemoteHTML.swift"]

@@ -24,7 +24,7 @@ jobs:
       - run: python3 scripts/test_protocol.py
 
   build-macos:
-    runs-on: macos-15
+    runs-on: macos-latest
     needs: test-protocol
     steps:
       - uses: actions/checkout@v4

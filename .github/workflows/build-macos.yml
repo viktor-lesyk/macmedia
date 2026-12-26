@@ -2,6 +2,7 @@ name: Build macOS App
 
 on:
   push:
+    branches: [main]
     paths: ["macos/**", "scripts/**", ".github/workflows/build-macos.yml"]
   pull_request:
     paths: ["macos/**", "scripts/**"]
@@ -9,7 +10,7 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Import stable self-signed certificate (if configured)
