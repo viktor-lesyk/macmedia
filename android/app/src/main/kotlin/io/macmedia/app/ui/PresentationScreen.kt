@@ -131,6 +131,7 @@ fun PresentationScreen(repository: RemoteRepository) {
     var airMouseLocked by rememberSaveable { mutableStateOf(false) }
     var slideDirection by remember { mutableIntStateOf(1) } // +1 next, -1 prev
     var dragAccum by remember { mutableFloatStateOf(0f) }
+    var previewDragAccum by remember { mutableFloatStateOf(0f) }
     var lastPointerSendMs by remember { mutableLongStateOf(0L) }
     var pendingDx by remember { mutableFloatStateOf(0f) }
     var pendingDy by remember { mutableFloatStateOf(0f) }
@@ -291,127 +292,148 @@ fun PresentationScreen(repository: RemoteRepository) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // COMPACT ICON-DRIVEN HEADER: Presentation title + App/Slide + Play/Stop + Eye + Timer (+ Reset) + Refresh
+        // RECLAIMED TOP HEADER: Presentation title + BIG slide counter badge + roomy controls
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    val primaryTitle = pres.activeTitle?.takeIf { it.isNotBlank() }
-                        ?: pres.activeApp
-                        ?: "Presentation"
-                    Text(
-                        text = primaryTitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val appPrefix = pres.activeApp ?: pres.adapterId
-                    val slideLabel = when {
-                        pres.currentSlide != null && pres.totalSlides != null -> "$appPrefix · Slide ${pres.currentSlide} / ${pres.totalSlides}"
-                        pres.currentSlide != null -> "$appPrefix · Slide ${pres.currentSlide}"
-                        else -> appPrefix
-                    }
-                    Text(
-                        text = slideLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                // Start / Stop slideshow icon with immediate optimistic flip + delayed state sync.
-                FilledIconToggleButton(
-                    checked = localInSlideshow,
-                    onCheckedChange = { wantShow ->
-                        localInSlideshow = wantShow
-                        hapticPulse(false)
-                        repository.sendPresentationAction(if (wantShow) "START" else "END", includePreview = showPreview)
-                        scope.launch {
-                            delay(700L)
-                            repository.sendPresentationAction("REFRESH", includePreview = showPreview)
-                        }
-                    },
-                    modifier = Modifier.size(34.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = if (localInSlideshow) Icons.Default.Stop else Icons.Default.PlayArrow,
-                        contentDescription = if (localInSlideshow) "End presentation" else "Start presentation",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Temporarily blank/hide slide content (Eye open/closed)
-                IconToggleButton(
-                    checked = screenBlacked,
-                    onCheckedChange = {
-                        screenBlacked = it
-                        hapticPulse(false)
-                        repository.sendPresentationAction("BLACK_SCREEN", includePreview = showPreview)
-                    },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = if (screenBlacked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = "Hide or show screen",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Clear start/pause timer pill with icon + adjacent reset button.
-                FilledTonalButton(
-                    onClick = { timerRunning = !timerRunning },
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(30.dp)
-                ) {
-                    Icon(
-                        imageVector = if (timerRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (timerRunning) "Pause timer" else "Start timer",
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = "%02d:%02d".format(elapsedSec / 60, elapsedSec % 60),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = when {
-                            elapsedSec >= 1800 -> MaterialTheme.colorScheme.error
-                            timerRunning -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSecondaryContainer
-                        }
-                    )
-                }
-
-                if (elapsedSec > 0) {
-                    IconButton(
-                        onClick = {
-                            timerRunning = false
-                            elapsedSec = 0
-                        },
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = "Reset timer",
-                            modifier = Modifier.size(18.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        val primaryTitle = pres.activeTitle?.takeIf { it.isNotBlank() }
+                            ?: pres.activeApp
+                            ?: "Presentation"
+                        Text(
+                            text = primaryTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = pres.activeApp ?: pres.adapterId,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    if (pres.currentSlide != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = if (pres.totalSlides != null) "${pres.currentSlide} / ${pres.totalSlides}" else "#${pres.currentSlide}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
 
-                IconButton(
-                    onClick = { repository.sendPresentationAction("REFRESH", includePreview = showPreview) },
-                    modifier = Modifier.size(32.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                    FilledIconToggleButton(
+                        checked = localInSlideshow,
+                        onCheckedChange = { wantShow ->
+                            localInSlideshow = wantShow
+                            hapticPulse(false)
+                            repository.sendPresentationAction(if (wantShow) "START" else "END", includePreview = showPreview)
+                            scope.launch {
+                                delay(700L)
+                                repository.sendPresentationAction("REFRESH", includePreview = showPreview)
+                            }
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (localInSlideshow) Icons.Default.Stop else Icons.Default.PlayArrow,
+                            contentDescription = if (localInSlideshow) "End presentation" else "Start presentation",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconToggleButton(
+                        checked = screenBlacked,
+                        onCheckedChange = {
+                            screenBlacked = it
+                            hapticPulse(false)
+                            repository.sendPresentationAction("BLACK_SCREEN", includePreview = showPreview)
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (screenBlacked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = "Hide or show screen",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = { timerRunning = !timerRunning },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (timerRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (timerRunning) "Pause timer" else "Start timer",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "%02d:%02d".format(elapsedSec / 60, elapsedSec % 60),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                elapsedSec >= 1800 -> MaterialTheme.colorScheme.error
+                                timerRunning -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                        )
+                    }
+
+                    if (elapsedSec > 0) {
+                        IconButton(
+                            onClick = {
+                                timerRunning = false
+                                elapsedSec = 0
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = "Reset timer",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = { repository.sendPresentationAction("REFRESH", includePreview = showPreview) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -454,6 +476,20 @@ fun PresentationScreen(repository: RemoteRepository) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { previewDragAccum = 0f },
+                            onHorizontalDrag = { _, dragAmount -> previewDragAccum += dragAmount },
+                            onDragEnd = {
+                                if (previewDragAccum <= -80f) {
+                                    triggerNext()
+                                } else if (previewDragAccum >= 80f) {
+                                    triggerPrev()
+                                }
+                                previewDragAccum = 0f
+                            }
+                        )
+                    }
             ) {
                 if (nextPreviewBitmap != null && currentPreviewBmp != null) {
                     val density = LocalDensity.current
@@ -744,26 +780,11 @@ fun PresentationScreen(repository: RemoteRepository) {
                                     }
                                 }
                             }
-                            Column(
-                                modifier = Modifier.fillMaxHeight(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
-                            ) {
-                                FilterChip(
-                                    selected = airMouseLocked,
-                                    onClick = { airMouseLocked = !airMouseLocked },
-                                    label = { Text(if (airMouseLocked) "Lock ON" else "Lock", fontSize = 11.sp) }
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        hapticPulse(false)
-                                        repository.sendSystemAction("LEFT_CLICK")
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(32.dp)
-                                ) {
-                                    Text("Click", fontSize = 11.sp)
-                                }
-                            }
+                            FilterChip(
+                                selected = airMouseLocked,
+                                onClick = { airMouseLocked = !airMouseLocked },
+                                label = { Text(if (airMouseLocked) "Lock ON" else "Lock", fontSize = 11.sp) }
+                            )
                         }
                     }
                 }

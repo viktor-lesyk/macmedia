@@ -205,7 +205,7 @@ public final class CommandRouter: @unchecked Sendable {
                 if upperAction == "START" || upperAction == "END" {
                     Thread.sleep(forTimeInterval: 0.55)
                 } else if upperAction != "REFRESH" && upperAction != "TOGGLE_PREVIEW" {
-                    Thread.sleep(forTimeInterval: 0.16)
+                    Thread.sleep(forTimeInterval: 0.10)
                 }
                 let stateObj = (try? presentation.currentState(includePreview: includePreview).toJSONObject()) ?? [:]
                 return RoutedOutput(

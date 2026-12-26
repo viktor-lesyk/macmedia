@@ -2,6 +2,16 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.2.4] - 2026-12-26
+
+### Fixed
+- **Google Slides speaker notes spacing & paragraphs:** Replaced raw `nodeValue` DOM traversal with paragraph/bullet (`p`, `li`) `innerText` extraction (handling nested `<li><p>` and `<ol>`/`<ul>` indentation) and `innerText` fallback so spaces, paragraphs, and bullets stay intact.
+
+### Changed
+- **Reclaimed `Present` tab header:** Hid the global MacBook name `TopAppBar` on the `Present` tab to give controls more vertical room, enlarged the slide counter pill (`22sp` bold `X / Y`), and spread out the Play/Stop, Eye, Timer, Reset, and Refresh controls cleanly on their own row.
+- **Swipeable slide preview & faster thumbnailing:** Made the preview card respond to left/right swipes to advance/go back, replaced the `/usr/bin/sips` subprocess with native in-memory `ImageIO` JPEG downscaling, and trimmed the post-slide settle delay from `0.16s` to `0.10s`.
+- **Cleaner Air Mouse panel:** Removed the redundant `Click` button beside `Hold to aim` / `Lock` (tap-to-click remains in `Touchpad` mode).
+
 ## [0.2.3] - 2026-12-26
 
 ### Added

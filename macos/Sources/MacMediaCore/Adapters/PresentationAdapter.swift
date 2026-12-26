@@ -1,6 +1,8 @@
 import Foundation
 import AppKit
 import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Smart capability-based presentation controller supporting:
 /// - Google Slides (Chrome tab detection/focus + Presenter View buttons + cleaned speaker notes)
@@ -623,37 +625,50 @@ public final class PresentationAdapter: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") else { return nil }
         let slidesJS = #"""
         (function(){
-          function walk(el){
-            var out='';
-            el.childNodes.forEach(function(c){
-              if(c.nodeType===3){
-                out+=c.nodeValue.replace(/\r?\n/g,' ');
-              }else if(c.nodeType===1){
-                var tag=c.tagName;
-                if(tag==='BR'){
-                  out+='\n';
-                }else if(tag==='LI'){
-                  var idx=Array.prototype.indexOf.call(c.parentNode.children,c)+1;
-                  var pfx=c.parentNode.tagName==='OL'?(idx+'. '):'• ';
-                  var txt=walk(c).replace(/[ \t]*\n[ \t]*/g,' ').trim();
-                  if(txt)out+=(out&&!out.endsWith('\n')?'\n':'')+pfx+txt+'\n';
-                }else if(/^(P|DIV|H[1-6]|BLOCKQUOTE|TR|UL|OL)$/.test(tag)){
-                  var inner=walk(c);
-                  if(inner.trim()){
-                    if(out&&!out.endsWith('\n'))out+='\n';
-                    out+=inner;
-                    if(!out.endsWith('\n'))out+='\n';
-                    if(tag==='P')out+='\n';
-                  }
-                }else{
-                  out+=walk(c);
-                }
-              }
-            });
-            return out;
-          }
           const n=document.querySelector('.punch-viewer-speakernotes-text-body-scrollable,.punch-viewer-speakernotes-text-container,.punch-viewer-speakernotes-page,[aria-label*="Speaker notes"]');
-          const notes=n?walk(n).replace(/\n{3,}/g,'\n\n').trim():'';
+          let notes='';
+          if(n){
+            const blocks=Array.from(n.querySelectorAll('p,li')).filter(function(el){
+              if(el.tagName==='P'&&el.closest('li'))return false;
+              return true;
+            });
+            if(blocks.length>0){
+              const parts=[];
+              let prevTag='';
+              let prevList=null;
+              blocks.forEach(function(el){
+                const raw=(el.innerText||'').replace(/\r?\n/g,' ').replace(/[ \t\u00a0]+/g,' ').trim();
+                if(!raw)return;
+                if(el.tagName==='LI'){
+                  const parent=el.parentElement;
+                  const isOL=parent&&parent.tagName==='OL';
+                  let prefix='• ';
+                  if(isOL){
+                    const idx=Array.from(parent.children).filter(function(c){return c.tagName==='LI';}).indexOf(el)+1;
+                    prefix=idx+'. ';
+                  }
+                  let depth=0;
+                  let cur=parent;
+                  while(cur&&cur!==n){
+                    if(cur.tagName==='UL'||cur.tagName==='OL')depth++;
+                    cur=cur.parentElement;
+                  }
+                  const indent=depth>1?'  '.repeat(Math.min(depth-1,2)):'';
+                  const sep=(parts.length>0&&(prevTag!=='LI'||prevList!==parent))?'\n\n':(parts.length>0?'\n':'');
+                  parts.push(sep+indent+prefix+raw);
+                  prevList=parent;
+                }else{
+                  const sep=parts.length>0?'\n\n':'';
+                  parts.push(sep+raw);
+                  prevList=null;
+                }
+                prevTag=el.tagName;
+              });
+              notes=parts.join('').trim();
+            }else{
+              notes=(n.innerText||'').trim();
+            }
+          }
           const inShow=Boolean(n)||/\/presenter(\b|$)|\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('.punch-viewer-content,.punch-viewer-container'));
           const m=document.body.innerText.match(/(\d+)\s*\/\s*(\d+)/);
           const idx=document.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label')?.innerText?.match(/\d+/)?.[0]||'';
@@ -820,13 +835,37 @@ public final class PresentationAdapter: @unchecked Sendable {
         let cap = ShellRunner.run(executable: "/usr/sbin/screencapture", arguments: ["-x", "-t", "jpg", "-l", "\(wid)", tmp.path], timeout: 3.0)
         guard cap.status == 0, FileManager.default.fileExists(atPath: tmp.path) else { return nil }
 
-        // Downscale to 640px max edge and lower JPEG quality (~20–45 KB payload).
-        _ = ShellRunner.run(executable: "/usr/bin/sips", arguments: ["-Z", "640", "-s", "formatOptions", "55", tmp.path], timeout: 3.0)
-
-        guard let data = try? Data(contentsOf: tmp), !data.isEmpty, data.count <= 220_000 else {
+        // Native in-memory ImageIO thumbnailing replaces spawning /usr/bin/sips.
+        let data = Self.downscaleJPEG(at: tmp, maxPixelSize: 640, quality: 0.55)
+            ?? (try? Data(contentsOf: tmp))
+        guard let data, !data.isEmpty, data.count <= 220_000 else {
             return nil
         }
         return data.base64EncodedString()
+    }
+
+    private static func downscaleJPEG(at url: URL, maxPixelSize: Int, quality: CGFloat) -> Data? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else {
+            return nil
+        }
+        let mutableData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            mutableData,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return mutableData as Data
     }
 
     private static func isAppRunning(bundleId: String) -> Bool {

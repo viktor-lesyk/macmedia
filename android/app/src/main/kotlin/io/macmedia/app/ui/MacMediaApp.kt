@@ -70,17 +70,19 @@ fun MacMediaApp(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    val subtitle = when (status) {
-                        ConnectionStatus.AUTHENTICATED -> saved.serverName.ifBlank { "Connected" }
-                        ConnectionStatus.CONNECTING -> "Connecting…"
-                        ConnectionStatus.PAIR_REQUIRED -> "Pair required"
-                        ConnectionStatus.DISCONNECTED -> "MacMedia"
+            if (selectedTab != NavTab.PRESENT.ordinal) {
+                TopAppBar(
+                    title = {
+                        val subtitle = when (status) {
+                            ConnectionStatus.AUTHENTICATED -> saved.serverName.ifBlank { "Connected" }
+                            ConnectionStatus.CONNECTING -> "Connecting…"
+                            ConnectionStatus.PAIR_REQUIRED -> "Pair required"
+                            ConnectionStatus.DISCONNECTED -> "MacMedia"
+                        }
+                        Text(subtitle)
                     }
-                    Text(subtitle)
-                }
-            )
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
