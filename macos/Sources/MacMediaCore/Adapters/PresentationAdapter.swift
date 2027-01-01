@@ -20,6 +20,7 @@ public final class PresentationAdapter: @unchecked Sendable {
 
     private let lock = NSLock()
     private var lastDetectedBundleId: String?
+    private var lastHadPresenterView: Bool = false
 
     public init() {}
 
@@ -167,7 +168,20 @@ public final class PresentationAdapter: @unchecked Sendable {
             return sendKeyboardFallback(action: upper, adapterId: aid, frontBundle: frontBundle, shortcutKey: shortcutKey, modifiers: modifiers)
         }
 
-        // 4. Chrome frontmost (or background presentation) — prefer Slides Presenter View JS button first for Next/Prev!
+        // 4. Chrome frontmost — avoid redundant focusChromePresentationTab() osascript loops (~500ms saved!).
+        if frontBundle == Self.chromeBundle {
+            lock.lock()
+            let hasPV = lastHadPresenterView
+            lock.unlock()
+            if (upper == "NEXT_SLIDE" || upper == "PREV_SLIDE") && hasPV {
+                if case .success = executeGoogleSlidesViaPresenterView(action: upper) {
+                    return .success(())
+                }
+            }
+            return sendKeyboardFallback(action: upper, adapterId: "google_slides", frontBundle: frontBundle, shortcutKey: shortcutKey, modifiers: modifiers)
+        }
+
+        // 5. Chrome in background — prefer Slides Presenter View JS button first for Next/Prev!
         if upper == "NEXT_SLIDE" || upper == "PREV_SLIDE" {
             if case .success = executeGoogleSlidesViaPresenterView(action: upper) {
                 return .success(())
@@ -175,15 +189,13 @@ public final class PresentationAdapter: @unchecked Sendable {
         }
 
         // If user isn't in Chrome and PowerPoint/Keynote IS running in background, honor the active native app first.
-        if frontBundle != Self.chromeBundle {
-            if Self.isAppRunning(bundleId: Self.powerPointBundle),
-               case .success = executePowerPoint(action: upper) {
-                return .success(())
-            }
-            if Self.isAppRunning(bundleId: Self.keynoteBundle),
-               case .success = executeKeynote(action: upper) {
-                return .success(())
-            }
+        if Self.isAppRunning(bundleId: Self.powerPointBundle),
+           case .success = executePowerPoint(action: upper) {
+            return .success(())
+        }
+        if Self.isAppRunning(bundleId: Self.keynoteBundle),
+           case .success = executeKeynote(action: upper) {
+            return .success(())
         }
 
         // Focus Chrome Google Slides / PDF / Canva tab before CGEvent injection.
@@ -669,10 +681,48 @@ public final class PresentationAdapter: @unchecked Sendable {
               notes=(n.innerText||'').trim();
             }
           }
-          const inShow=Boolean(n)||/\/presenter(\b|$)|\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('.punch-viewer-content,.punch-viewer-container'));
+          const hasPresenter=Boolean(n)||/\/presenter(\b|$)/.test(location.pathname);
+          const inShow=hasPresenter||/\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('.punch-viewer-content,.punch-viewer-container'));
+          let idx='';
+          let tot='';
           const m=document.body.innerText.match(/(\d+)\s*\/\s*(\d+)/);
-          const idx=document.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label')?.innerText?.match(/\d+/)?.[0]||'';
-          return JSON.stringify({notes:notes,idx:idx||(m?m[1]:''),tot:(m?m[2]:''),inShow:inShow});
+          const pvNum=document.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label')?.innerText?.trim()||'';
+          const pvFrac=pvNum.match(/(\d+)\s*\/\s*(\d+)/);
+          if(pvFrac){
+            idx=pvFrac[1];
+            tot=pvFrac[2];
+          }else{
+            const pvOnly=pvNum.match(/\d+/);
+            if(pvOnly)idx=pvOnly[0];
+          }
+          if(!idx){
+            const ariaEl=document.querySelector('[aria-label*="Slide "]');
+            const ariaM=ariaEl?.getAttribute('aria-label')?.match(/Slide\s+(\d+)/i);
+            if(ariaM)idx=ariaM[1];
+          }
+          if(!tot&&m){
+            if(!idx)idx=m[1];
+            tot=m[2];
+          }
+          if(!tot){
+            const opts=document.querySelectorAll('.punch-viewer-nav-menu [role="option"],[role="option"]');
+            if(opts.length>0)tot=String(opts.length);
+          }
+          if(!tot||!idx){
+            const thumbs=Array.from(document.querySelectorAll('.punch-filmstrip-thumbnail'));
+            if(thumbs.length>0){
+              if(!tot)tot=String(thumbs.length);
+              if(!idx){
+                const selIdx=thumbs.findIndex(function(th){return th.getAttribute('aria-selected')==='true';});
+                if(selIdx>=0)idx=String(selIdx+1);
+                else{
+                  const selPage=document.querySelector('.punch-filmstrip-selected-thumbnail-pagenumber')?.textContent?.match(/\d+/)?.[0];
+                  if(selPage)idx=selPage;
+                }
+              }
+            }
+          }
+          return JSON.stringify({notes:notes,idx:idx,tot:tot,inShow:inShow,hasPresenter:hasPresenter});
         })()
         """#
         let escapedSlidesJS = slidesJS
@@ -702,7 +752,11 @@ public final class PresentationAdapter: @unchecked Sendable {
                         try
                             set jsRes to execute t javascript "\(escapedSlidesJS)"
                             if jsRes is not "" then
-                                set foundNotes to jsRes
+                                if foundNotes is "" then
+                                    set foundNotes to jsRes
+                                else
+                                    set foundNotes to foundNotes & "|||TAB|||" & jsRes
+                                end if
                             end if
                         on error errMsg
                             if errMsg contains "JavaScript through AppleScript is turned off" then
@@ -732,6 +786,7 @@ public final class PresentationAdapter: @unchecked Sendable {
         let title = Self.cleanTitle(rawTitle) ?? rawTitle
         let jsDisabled = parts[2].lowercased() == "true"
         var inSlideshow = parts[3].lowercased() == "true"
+        var hasPresenterView = false
         let jsonStr = parts[4...].joined(separator: ":::")
 
         if kind == "PDF" {
@@ -758,22 +813,34 @@ public final class PresentationAdapter: @unchecked Sendable {
         var notes: String? = nil
         var currentSlide: Int? = nil
         var totalSlides: Int? = nil
-        if let data = jsonStr.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let n = obj["notes"] as? String {
+        for chunk in jsonStr.components(separatedBy: "|||TAB|||") {
+            let trimmed = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  let data = trimmed.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                continue
+            }
+            if notes == nil, let n = obj["notes"] as? String {
                 let cleaned = Self.normalizeNotes(n)
                 if !cleaned.isEmpty { notes = cleaned }
             }
-            if let iStr = obj["idx"] as? String, let i = Int(iStr), i > 0 {
+            if currentSlide == nil, let iStr = obj["idx"] as? String, let i = Int(iStr), i > 0 {
                 currentSlide = i
             }
-            if let tStr = obj["tot"] as? String, let t = Int(tStr), t > 0 {
+            if totalSlides == nil, let tStr = obj["tot"] as? String, let t = Int(tStr), t > 0 {
                 totalSlides = t
             }
             if let s = obj["inShow"] as? Bool, s {
                 inSlideshow = true
             }
+            if let pv = obj["hasPresenter"] as? Bool, pv {
+                hasPresenterView = true
+            }
         }
+
+        lock.lock()
+        lastHadPresenterView = hasPresenterView
+        lock.unlock()
 
         let status: String?
         if notes != nil {

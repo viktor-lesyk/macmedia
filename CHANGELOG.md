@@ -2,6 +2,17 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.3.2] - 2027-01-01
+
+### Fixed
+- **Google Slides counter & multi-tab merge (`PresentationAdapter.swift`):** Merged JSON state across all Google Slides tabs instead of letting a later tab overwrite Presenter View data; added robust slide index/total extraction for Presenter View, Slideshow nav labels/options, and Edit-mode filmstrip thumbnails.
+- **Wear OS volume ring & scrubbing (`WearApp.kt`):** Fixed the green volume HUD arc to sweep the full 360° circle (`startAngle = 270f, endAngle = 270f` so `100%` fills the whole ring) and replaced the coarse `InlineSlider` with a live, tappable/draggable straight seek bar + thumb handle and 4 fixed-step live buttons (`-30s / -10s / +10s / +30s`, scaling to `60s` when seek step is `30s`) plus debounced rotating-crown live seeking.
+
+### Changed
+- **Wear OS playback/audio separation & cleanup (`WearApp.kt`):** Removed the non-interactive outer blue playback ring and grouped `-Xs · timeline · +Xs` together above the transport row (`Prev / Play-Pause / Next`), with a dedicated audio-only capsule (`Vol− · %/Muted · Vol+`, tap `%` to mute) at the bottom.
+- **Keep Watch app in foreground (`WearMainActivity.kt`, `WearApp.kt`):** Added Always-On `AmbientLifecycleObserver` support (`WAKE_LOCK`, burn-in-safe pure-black minimal monochrome Ambient screen) so waking the watch returns straight to MacMedia, plus an optional **"Keep screen on"** toggle in Watch Settings.
+- **Faster Chrome slide switching (`PresentationAdapter.swift`):** Skipped redundant `focusChromePresentationTab()` AppleScript loops when Google Chrome is already frontmost (~500ms faster).
+
 ## [0.3.1] - 2027-01-01
 
 ### Changed
