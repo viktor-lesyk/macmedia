@@ -91,6 +91,12 @@ final class ProtocolAndAuthTests: XCTestCase {
         XCTAssertEqual(snap?.positionMs, 125_000)
     }
 
+    func testFriendlyAppNameNormalizesChromePWAAndOpaqueIDs() {
+        XCTAssertEqual(MediaControlAdapter.friendlyAppName(for: "com.google.Chrome.app.agimnkijcaahngcdmfeangaknmldooml"), "Chrome")
+        XCTAssertEqual(MediaControlAdapter.friendlyAppName(for: "com.brave.Browser.app.xyz123"), "Brave")
+        XCTAssertEqual(MediaControlAdapter.friendlyAppName(for: "com.example.app.abcdef1234567890abcdef1234"), "Media")
+    }
+
     func testChromeTabTargetParsing() {
         let target = ChromeYouTubeAdapter.parseTabTarget(from: "chrome_yt:2:5")
         XCTAssertEqual(target?.0, 2)

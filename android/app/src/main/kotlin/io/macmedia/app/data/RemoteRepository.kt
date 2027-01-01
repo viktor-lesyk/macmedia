@@ -162,6 +162,7 @@ class RemoteRepository(
                     systemVolume = clamped,
                     muted = if (clamped > 0) false else _mediaState.value.muted
                 )
+                scope.launch { pushStateToWatch() }
             }
             "VOLUME_UP" -> {
                 lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
@@ -169,16 +170,19 @@ class RemoteRepository(
                     systemVolume = (_mediaState.value.systemVolume + 6).coerceIn(0, 100),
                     muted = false
                 )
+                scope.launch { pushStateToWatch() }
             }
             "VOLUME_DOWN" -> {
                 lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
                 _mediaState.value = _mediaState.value.copy(
                     systemVolume = (_mediaState.value.systemVolume - 6).coerceIn(0, 100)
                 )
+                scope.launch { pushStateToWatch() }
             }
             "TOGGLE_MUTE" -> {
                 lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
                 _mediaState.value = _mediaState.value.copy(muted = !_mediaState.value.muted)
+                scope.launch { pushStateToWatch() }
             }
         }
         val targetSource = sourceId ?: _mediaState.value.selectedSourceId ?: _mediaState.value.activeSourceId
@@ -316,7 +320,9 @@ class RemoteRepository(
     }
 
     suspend fun pushStateToWatch() {
-        val current = _mediaState.value.currentSource()
+        val media = _mediaState.value
+        val current = media.currentSource()
+        val pres = _presentationState.value
         val compact = WearCompactState(
             connected = status.value == ConnectionStatus.AUTHENTICATED,
             serverName = _saved.value.serverName.ifBlank { "Mac" },
@@ -324,8 +330,16 @@ class RemoteRepository(
             artist = current?.artist ?: "",
             appName = current?.appName ?: "",
             isPlaying = current?.state == "playing",
-            systemVolume = _mediaState.value.systemVolume,
-            activePresentationApp = _presentationState.value.activeApp ?: ""
+            systemVolume = media.systemVolume,
+            muted = media.muted,
+            positionMs = current?.positionMs ?: 0L,
+            durationMs = current?.durationMs ?: 0L,
+            stateUpdatedAtMs = System.currentTimeMillis(),
+            activePresentationApp = pres.activeApp ?: "",
+            activePresentationTitle = pres.activeTitle ?: "",
+            currentSlide = pres.currentSlide,
+            totalSlides = pres.totalSlides,
+            inSlideshow = pres.inSlideshow == true
         )
         val bytes = MacMediaJson.encodeToString(WearCompactState.serializer(), compact).encodeToByteArray()
         runCatching {

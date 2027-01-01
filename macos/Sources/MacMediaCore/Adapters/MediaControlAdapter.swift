@@ -284,18 +284,31 @@ public final class MediaControlAdapter: MediaAdapter, @unchecked Sendable {
         return .failure(.executionFailed(result.stderr.isEmpty ? "media-control exited \(result.status)" : result.stderr))
     }
 
-    private static func friendlyAppName(for bundleId: String?) -> String {
+    internal static func friendlyAppName(for bundleId: String?) -> String {
         guard let bundleId else { return "Now Playing" }
+        if bundleId == "com.google.Chrome" || bundleId.hasPrefix("com.google.Chrome.") {
+            return "Chrome"
+        }
+        if bundleId == "com.brave.Browser" || bundleId.hasPrefix("com.brave.Browser.") {
+            return "Brave"
+        }
+        if bundleId == "com.microsoft.edgemac" || bundleId.hasPrefix("com.microsoft.edgemac.") {
+            return "Edge"
+        }
+        if bundleId == "com.apple.Safari" || bundleId.hasPrefix("com.apple.Safari.") {
+            return "Safari"
+        }
         switch bundleId {
-        case "com.google.Chrome": return "Chrome"
-        case "com.brave.Browser": return "Brave"
-        case "com.apple.Safari": return "Safari"
         case "company.thebrowser.Browser": return "Arc"
         case "com.spotify.client": return "Spotify"
         case "com.apple.Music": return "Apple Music"
         case "org.videolan.vlc": return "VLC"
         default:
-            return bundleId.components(separatedBy: ".").last?.capitalized ?? bundleId
+            let last = bundleId.components(separatedBy: ".").last ?? bundleId
+            if last.count >= 20 && last.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+                return "Media"
+            }
+            return last.capitalized
         }
     }
 }

@@ -2,6 +2,7 @@ package io.macmedia.wear
 
 import android.content.Context
 import com.google.android.gms.wearable.Wearable
+import io.macmedia.protocol.WearCommandCodec
 import io.macmedia.protocol.WearCompactState
 import io.macmedia.protocol.WearPaths
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,9 @@ class WearBridgeClient(private val context: Context) {
             }
         }
     }
+
+    suspend fun sendMediaCommand(action: String, value: Long? = null) =
+        sendCommand(WearPaths.COMMAND_MEDIA, WearCommandCodec.encode(action, value))
 
     suspend fun requestRefresh() = sendCommand(WearPaths.COMMAND_REFRESH, "REFRESH")
 }

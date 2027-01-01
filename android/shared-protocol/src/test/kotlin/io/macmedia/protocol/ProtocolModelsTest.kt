@@ -77,4 +77,39 @@ class ProtocolModelsTest {
         assertFalse(SemVer.isAllowedDownloadUrl("http://github.com/file.apk"))
         assertFalse(SemVer.isAllowedDownloadUrl("https://evil.example.com/file.apk"))
     }
+
+    @Test
+    fun encodesAndParsesWearCommandsAndCompactState() {
+        assertEquals("PLAY_PAUSE", WearCommandCodec.encode("PLAY_PAUSE"))
+        assertEquals("SEEK_FORWARD:10000", WearCommandCodec.encode("SEEK_FORWARD", 10_000L))
+        assertEquals("SEEK_TO:45000", WearCommandCodec.encode("SEEK_TO", 45_000L))
+        assertEquals("SET_VOLUME:65", WearCommandCodec.encode("SET_VOLUME", 65L))
+
+        assertEquals("PLAY_PAUSE" to null, WearCommandCodec.parse("PLAY_PAUSE"))
+        assertEquals("SEEK_FORWARD" to 10_000L, WearCommandCodec.parse("SEEK_FORWARD:10000"))
+        assertEquals("SEEK_TO" to 45_000L, WearCommandCodec.parse("SEEK_TO:45000"))
+        assertEquals("SET_VOLUME" to 65L, WearCommandCodec.parse("SET_VOLUME:65"))
+        assertEquals("SET_VOLUME" to null, WearCommandCodec.parse("SET_VOLUME:bad"))
+
+        val state = WearCompactState(
+            connected = true,
+            serverName = "MacBook",
+            title = "Long Demo Video",
+            appName = "Chrome",
+            isPlaying = true,
+            systemVolume = 42,
+            muted = false,
+            positionMs = 15_000L,
+            durationMs = 180_000L,
+            stateUpdatedAtMs = 1_700_000_000_000L,
+            activePresentationApp = "Google Slides",
+            activePresentationTitle = "Q4 Deck",
+            currentSlide = 3,
+            totalSlides = 12,
+            inSlideshow = true
+        )
+        val encoded = MacMediaJson.encodeToString(WearCompactState.serializer(), state)
+        val decoded = MacMediaJson.decodeFromString(WearCompactState.serializer(), encoded)
+        assertEquals(state, decoded)
+    }
 }

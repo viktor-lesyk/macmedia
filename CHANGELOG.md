@@ -2,6 +2,18 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Wear OS v2 redesign (3-page pager):**
+  - Media page now displays the full track/video title with `basicMarquee()` auto-scroll (removed the opaque bundle-ID subtitle), a live-ticking outer circular progress ring, a tappable timeline bar opening a full-screen `InlineSlider` + rotating-crown scrub overlay, `Prev / Play / Next` main row, configurable `-${seekStepSec}s` / `+${seekStepSec}s` seek buttons, and rotating-crown volume control with an animated volume arc and auto-fading `%` HUD pill.
+  - Slides page now starts in **Standby** (unlock-only **Enable Slides** button — never enters fullscreen automatically or accidentally turns pages in open PDFs) and expands into spacious `Prev` (`54dp`) / `NEXT` (`76dp`) buttons with compact circular icon-only `Timer`, `Black screen`, and `Lock` controls.
+  - Added a dedicated **Settings** page (`Seek: 5s/10s/15s/30s`, `No-Server (BT)` moved off the Slides screen, connection status & manual refresh).
+- **Phone ↔ Watch bridge (`WearPaths.kt`, `RemoteRepository.kt`, `PhoneWearBridgeService.kt`):** Extended `WearCompactState` with playback timeline, mute, and presentation metadata, and added `WearCommandCodec` for parameterized `SEEK_FORWARD`, `SEEK_BACKWARD`, `SEEK_TO`, and `SET_VOLUME` commands plus instant optimistic volume pushes.
+
+### Fixed
+- **Chrome PWA random-ID app name (`MediaControlAdapter.swift`):** Normalized `com.google.Chrome.*` (plus Brave, Edge, and Safari) bundle prefixes and mapped opaque `>= 20`-char alphanumeric trailing IDs to `"Media"` instead of leaking raw web-app IDs.
+
 ## [0.3.0] - 2026-12-26
 
 *(Combines all changes below with the unreleased `0.2.4` fixes — GitHub `macos-15` runner timeouts prevented `v0.2.4` from publishing separately.)*
