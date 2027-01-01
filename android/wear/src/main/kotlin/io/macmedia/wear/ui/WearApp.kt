@@ -19,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -72,21 +71,19 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -121,6 +118,8 @@ import io.macmedia.wear.WearHidState
 import io.macmedia.wear.WearStateStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -146,7 +145,9 @@ private val WearTextSecondary = Color(0xFFB8C4D4)
 fun WearApp(
     bridge: WearBridgeClient,
     isAmbient: Boolean = false,
-    onKeepScreenOnChanged: (Boolean) -> Unit = {}
+    rotaryEvents: Flow<Float> = emptyFlow(),
+    onKeepScreenOnChanged: (Boolean) -> Unit = {},
+    onEndSession: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
@@ -177,7 +178,6 @@ fun WearApp(
     var localVolume by remember { mutableIntStateOf(state.systemVolume) }
     var lastLocalVolMs by remember { mutableLongStateOf(0L) }
     var lastRotarySendMs by remember { mutableLongStateOf(0L) }
-    var rotaryAccum by remember { mutableFloatStateOf(0f) }
     var volumeHudVisibleUntilMs by remember { mutableLongStateOf(0L) }
     var volumeHudVisible by remember { mutableStateOf(false) }
 
@@ -186,6 +186,7 @@ fun WearApp(
     var slideTimerRunning by remember { mutableStateOf(false) }
     var slideElapsedSec by remember { mutableIntStateOf(0) }
     var screenBlacked by remember { mutableStateOf(false) }
+    var localSlideStep by remember { mutableIntStateOf(1) }
 
     // Live 1s ticking playback position while playing so we don't spam Bluetooth.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -194,9 +195,6 @@ fun WearApp(
     val settingsListState = rememberScalingLazyListState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val mediaFocusRequester = remember { FocusRequester() }
-    val scrubFocusRequester = remember { FocusRequester() }
-    val settingsFocusRequester = remember { FocusRequester() }
 
     val artworkBmp = remember(state.artworkBase64) { decodeWearArtwork(state.artworkBase64) }
 
@@ -251,19 +249,14 @@ fun WearApp(
         }
     }
 
+    LaunchedEffect(state.activePresentationTitle, state.activePresentationApp) {
+        localSlideStep = 1
+    }
+
     LaunchedEffect(slideTimerRunning) {
         while (slideTimerRunning) {
             delay(1000L)
             slideElapsedSec++
-        }
-    }
-
-    LaunchedEffect(pagerState.currentPage, showScrubber, showNoServer, isAmbient) {
-        if (isAmbient) return@LaunchedEffect
-        when {
-            showScrubber -> runCatching { scrubFocusRequester.requestFocus() }
-            !showNoServer && pagerState.currentPage == 0 -> runCatching { mediaFocusRequester.requestFocus() }
-            !showNoServer && pagerState.currentPage == 2 -> runCatching { settingsFocusRequester.requestFocus() }
         }
     }
 
@@ -385,6 +378,61 @@ fun WearApp(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
+    // Activity-level hardware crown routing (works reliably inside HorizontalPager on OnePlus Watch 3).
+    val latestIsAmbient by rememberUpdatedState(isAmbient)
+    val latestShowNoServer by rememberUpdatedState(showNoServer)
+    val latestShowScrubber by rememberUpdatedState(showScrubber)
+    val latestPage by rememberUpdatedState(pagerState.currentPage)
+    val latestSeekStepSec by rememberUpdatedState(seekStepSec)
+    val latestLivePosMs by rememberUpdatedState(livePositionMs)
+    val latestDurationMs by rememberUpdatedState(state.durationMs)
+    val latestLocalVol by rememberUpdatedState(localVolume)
+
+    LaunchedEffect(rotaryEvents) {
+        var crownAccum = 0f
+        rotaryEvents.collect { delta ->
+            if (latestIsAmbient || latestShowNoServer) return@collect
+            if (latestPage == 2 && !latestShowScrubber) {
+                scope.launch { settingsListState.scrollBy(delta * 96f) }
+                return@collect
+            }
+            if (latestPage == 1 && !latestShowScrubber) return@collect
+
+            crownAccum += delta
+            val dir = when {
+                crownAccum >= 0.35f -> 1
+                crownAccum <= -0.35f -> -1
+                else -> 0
+            }
+            if (dir == 0) return@collect
+            crownAccum = 0f
+
+            if (latestShowScrubber) {
+                val dur = latestDurationMs.coerceAtLeast(0L)
+                if (dur <= 0L) return@collect
+                val nextMs = (latestLivePosMs + dir * latestSeekStepSec * 1000L).coerceIn(0L, dur)
+                setOptimisticPosition(nextMs)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                pendingCrownSeekJob?.cancel()
+                pendingCrownSeekJob = scope.launch {
+                    delay(180L)
+                    bridge.sendMediaCommand("SEEK_TO", nextMs)
+                }
+            } else if (latestPage == 0) {
+                val now = SystemClock.elapsedRealtime()
+                val nextVol = (latestLocalVol + dir * 5).coerceIn(0, 100)
+                localVolume = nextVol
+                lastLocalVolMs = now
+                volumeHudVisibleUntilMs = now + 1800L
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (now - lastRotarySendMs >= 60L) {
+                    lastRotarySendMs = now
+                    scope.launch { bridge.sendMediaCommand("SET_VOLUME", nextVol.toLong()) }
+                }
+            }
+        }
+    }
+
     MaterialTheme {
         // Pure-black, burn-in-safe Always-On Ambient screen keeps MacMedia in the foreground when waking.
         if (isAmbient) {
@@ -403,19 +451,17 @@ fun WearApp(
                     verticalArrangement = Arrangement.Center
                 ) {
                     if (slidesArmed) {
-                        if (state.currentSlide != null) {
-                            val label = if (state.totalSlides != null) {
-                                "${state.currentSlide} / ${state.totalSlides}"
-                            } else {
-                                "#${state.currentSlide}"
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.title1.copy(fontFeatureSettings = "tnum"),
-                                color = Color(0xFFB0B0B0),
-                                textAlign = TextAlign.Center
-                            )
+                        val label = when {
+                            state.currentSlide != null && state.totalSlides != null -> "${state.currentSlide} / ${state.totalSlides}"
+                            state.currentSlide != null -> "#${state.currentSlide}"
+                            else -> "#$localSlideStep"
                         }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.title1.copy(fontFeatureSettings = "tnum"),
+                            color = Color(0xFFB0B0B0),
+                            textAlign = TextAlign.Center
+                        )
                         Text(
                             text = "%02d:%02d".format(slideElapsedSec / 60, slideElapsedSec % 60),
                             style = MaterialTheme.typography.title2.copy(fontFeatureSettings = "tnum"),
@@ -483,7 +529,6 @@ fun WearApp(
                     }
                     val smallStep = seekStepSec
                     val bigStep = if (seekStepSec >= 30) 60 else 30
-                    var scrubRotaryAccum by remember { mutableFloatStateOf(0f) }
 
                     Box(
                         modifier = Modifier
@@ -493,29 +538,6 @@ fun WearApp(
                                     listOf(Color(0x331D4ED8), WearObsidian)
                                 )
                             )
-                            .focusRequester(scrubFocusRequester)
-                            .focusable()
-                            .onRotaryScrollEvent { event ->
-                                scrubRotaryAccum += event.verticalScrollPixels
-                                val stepDir = when {
-                                    scrubRotaryAccum >= 18f -> 1
-                                    scrubRotaryAccum <= -18f -> -1
-                                    else -> 0
-                                }
-                                if (stepDir != 0) {
-                                    scrubRotaryAccum = 0f
-                                    val nextMs = (livePositionMs + stepDir * smallStep * 1000L)
-                                        .coerceIn(0L, state.durationMs.coerceAtLeast(0L))
-                                    setOptimisticPosition(nextMs)
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    pendingCrownSeekJob?.cancel()
-                                    pendingCrownSeekJob = scope.launch {
-                                        delay(180L)
-                                        bridge.sendMediaCommand("SEEK_TO", nextMs)
-                                    }
-                                }
-                                true
-                            }
                     ) {
                         Column(
                             modifier = Modifier
@@ -667,21 +689,7 @@ fun WearApp(
                                 0 -> {
                                     // PAGE 0: Media Remote — Playback strictly separated from Audio
                                     Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .focusRequester(mediaFocusRequester)
-                                            .focusable()
-                                            .onRotaryScrollEvent { event ->
-                                                rotaryAccum += event.verticalScrollPixels
-                                                if (rotaryAccum >= 18f) {
-                                                    rotaryAccum = 0f
-                                                    adjustVolume(4, throttleMs = 60L)
-                                                } else if (rotaryAccum <= -18f) {
-                                                    rotaryAccum = 0f
-                                                    adjustVolume(-4, throttleMs = 60L)
-                                                }
-                                                true
-                                            }
+                                        modifier = Modifier.fillMaxSize()
                                     ) {
                                         // Ambient blurred artwork backdrop or subtle indigo/cyan radial glow
                                         if (artworkBmp != null) {
@@ -1087,22 +1095,28 @@ fun WearApp(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    if (state.currentSlide != null) {
-                                                        val label = if (state.totalSlides != null) {
-                                                            "${state.currentSlide} / ${state.totalSlides}"
-                                                        } else {
-                                                            "#${state.currentSlide}"
-                                                        }
-                                                        Text(
-                                                            text = label,
-                                                            style = MaterialTheme.typography.title3.copy(
-                                                                fontSize = 14.sp,
-                                                                fontFeatureSettings = "tnum"
-                                                            ),
-                                                            color = WearCyan,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
+                                                    val slideLabel = when {
+                                                        state.currentSlide != null && state.totalSlides != null -> "${state.currentSlide} / ${state.totalSlides}"
+                                                        state.currentSlide != null -> "#${state.currentSlide}"
+                                                        else -> "#$localSlideStep"
                                                     }
+                                                    Text(
+                                                        text = slideLabel,
+                                                        style = MaterialTheme.typography.title3.copy(
+                                                            fontSize = 14.sp,
+                                                            fontFeatureSettings = "tnum"
+                                                        ),
+                                                        color = WearCyan,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = if (state.currentSlide == null) {
+                                                            Modifier.clickable {
+                                                                localSlideStep = 1
+                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    )
                                                     Text(
                                                         text = "%02d:%02d".format(slideElapsedSec / 60, slideElapsedSec % 60),
                                                         style = MaterialTheme.typography.title3.copy(
@@ -1128,6 +1142,7 @@ fun WearApp(
                                                 ) {
                                                     Button(
                                                         onClick = {
+                                                            localSlideStep = (localSlideStep - 1).coerceAtLeast(1)
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "PREV_SLIDE") }
                                                         },
@@ -1143,6 +1158,7 @@ fun WearApp(
                                                     }
                                                     Button(
                                                         onClick = {
+                                                            localSlideStep += 1
                                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "NEXT_SLIDE") }
                                                         },
@@ -1208,6 +1224,7 @@ fun WearApp(
                                                     Button(
                                                         onClick = {
                                                             slidesArmed = false
+                                                            localSlideStep = 1
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         },
                                                         colors = ButtonDefaults.buttonColors(
@@ -1245,12 +1262,6 @@ fun WearApp(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .background(WearObsidian)
-                                            .focusRequester(settingsFocusRequester)
-                                            .focusable()
-                                            .onRotaryScrollEvent { event ->
-                                                scope.launch { settingsListState.scrollBy(event.verticalScrollPixels) }
-                                                true
-                                            }
                                     ) {
                                         item {
                                             ListHeader {
@@ -1341,6 +1352,27 @@ fun WearApp(
                                                 },
                                                 label = { Text("No-Server (BT)", maxLines = 1) },
                                                 secondaryLabel = { Text("Direct Bluetooth HID", maxLines = 1) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        item {
+                                            Chip(
+                                                onClick = onEndSession,
+                                                colors = ChipDefaults.chipColors(
+                                                    backgroundColor = WearGlassSurface,
+                                                    contentColor = WearCoral,
+                                                    secondaryContentColor = WearTextSecondary,
+                                                    iconColor = WearCoral
+                                                ),
+                                                icon = {
+                                                    Icon(
+                                                        Icons.Default.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                },
+                                                label = { Text("End session", maxLines = 1) },
+                                                secondaryLabel = { Text("Stop active watch remote", maxLines = 1) },
                                                 modifier = Modifier.fillMaxWidth()
                                             )
                                         }

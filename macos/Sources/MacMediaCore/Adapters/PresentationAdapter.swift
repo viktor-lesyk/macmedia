@@ -637,87 +637,100 @@ public final class PresentationAdapter: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") else { return nil }
         let slidesJS = #"""
         (function(){
-          const n=document.querySelector('.punch-viewer-speakernotes-text-body-scrollable,.punch-viewer-speakernotes-text-container,.punch-viewer-speakernotes-page,[aria-label*="Speaker notes"]');
+          const docs=[document];
+          document.querySelectorAll('iframe').forEach(function(f){
+            try{if(f.contentDocument)docs.push(f.contentDocument);}catch(e){}
+          });
           let notes='';
-          if(n){
-            const blocks=Array.from(n.querySelectorAll('p,li')).filter(function(el){
-              if(el.tagName==='P'&&el.closest('li'))return false;
-              return true;
-            });
-            if(blocks.length>0){
-              const parts=[];
-              let prevTag='';
-              let prevList=null;
-              blocks.forEach(function(el){
-                const raw=(el.innerText||'').replace(/\r?\n/g,' ').replace(/[ \t\u00a0]+/g,' ').trim();
-                if(!raw)return;
-                if(el.tagName==='LI'){
-                  const parent=el.parentElement;
-                  const isOL=parent&&parent.tagName==='OL';
-                  let prefix='• ';
-                  if(isOL){
-                    const idx=Array.from(parent.children).filter(function(c){return c.tagName==='LI';}).indexOf(el)+1;
-                    prefix=idx+'. ';
-                  }
-                  let depth=0;
-                  let cur=parent;
-                  while(cur&&cur!==n){
-                    if(cur.tagName==='UL'||cur.tagName==='OL')depth++;
-                    cur=cur.parentElement;
-                  }
-                  const indent=depth>1?'  '.repeat(Math.min(depth-1,2)):'';
-                  const sep=(parts.length>0&&(prevTag!=='LI'||prevList!==parent))?'\n\n':(parts.length>0?'\n':'');
-                  parts.push(sep+indent+prefix+raw);
-                  prevList=parent;
-                }else{
-                  const sep=parts.length>0?'\n\n':'';
-                  parts.push(sep+raw);
-                  prevList=null;
-                }
-                prevTag=el.tagName;
-              });
-              notes=parts.join('').trim();
-            }else{
-              notes=(n.innerText||'').trim();
-            }
-          }
-          const hasPresenter=Boolean(n)||/\/presenter(\b|$)/.test(location.pathname);
-          const inShow=hasPresenter||/\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('.punch-viewer-content,.punch-viewer-container'));
+          let hasPresenter=/\/presenter(\b|$)/.test(location.pathname);
+          let inShow=hasPresenter||/\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('iframe.punch-present-iframe'));
           let idx='';
           let tot='';
-          const m=document.body.innerText.match(/(\d+)\s*\/\s*(\d+)/);
-          const pvNum=document.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label')?.innerText?.trim()||'';
-          const pvFrac=pvNum.match(/(\d+)\s*\/\s*(\d+)/);
-          if(pvFrac){
-            idx=pvFrac[1];
-            tot=pvFrac[2];
-          }else{
-            const pvOnly=pvNum.match(/\d+/);
-            if(pvOnly)idx=pvOnly[0];
-          }
-          if(!idx){
-            const ariaEl=document.querySelector('[aria-label*="Slide "]');
-            const ariaM=ariaEl?.getAttribute('aria-label')?.match(/Slide\s+(\d+)/i);
-            if(ariaM)idx=ariaM[1];
-          }
-          if(!tot&&m){
-            if(!idx)idx=m[1];
-            tot=m[2];
-          }
-          if(!tot){
-            const opts=document.querySelectorAll('.punch-viewer-nav-menu [role="option"],[role="option"]');
-            if(opts.length>0)tot=String(opts.length);
-          }
-          if(!tot||!idx){
-            const thumbs=Array.from(document.querySelectorAll('.punch-filmstrip-thumbnail'));
-            if(thumbs.length>0){
-              if(!tot)tot=String(thumbs.length);
-              if(!idx){
-                const selIdx=thumbs.findIndex(function(th){return th.getAttribute('aria-selected')==='true';});
-                if(selIdx>=0)idx=String(selIdx+1);
-                else{
-                  const selPage=document.querySelector('.punch-filmstrip-selected-thumbnail-pagenumber')?.textContent?.match(/\d+/)?.[0];
-                  if(selPage)idx=selPage;
+          for(let d=0;d<docs.length;d++){
+            const doc=docs[d];
+            const n=doc.querySelector('.punch-viewer-speakernotes-text-body-scrollable,.punch-viewer-speakernotes-text-container,.punch-viewer-speakernotes-page,[aria-label*="Speaker notes"]');
+            if(n){
+              hasPresenter=true;
+              inShow=true;
+              if(!notes){
+                const blocks=Array.from(n.querySelectorAll('p,li')).filter(function(el){
+                  if(el.tagName==='P'&&el.closest('li'))return false;
+                  return true;
+                });
+                if(blocks.length>0){
+                  const parts=[];
+                  let prevTag='';
+                  let prevList=null;
+                  blocks.forEach(function(el){
+                    const raw=(el.innerText||'').replace(/\r?\n/g,' ').replace(/[ \t\u00a0]+/g,' ').trim();
+                    if(!raw)return;
+                    if(el.tagName==='LI'){
+                      const parent=el.parentElement;
+                      const isOL=parent&&parent.tagName==='OL';
+                      let prefix='• ';
+                      if(isOL){
+                        const liIdx=Array.from(parent.children).filter(function(c){return c.tagName==='LI';}).indexOf(el)+1;
+                        prefix=liIdx+'. ';
+                      }
+                      let depth=0;
+                      let cur=parent;
+                      while(cur&&cur!==n){
+                        if(cur.tagName==='UL'||cur.tagName==='OL')depth++;
+                        cur=cur.parentElement;
+                      }
+                      const indent=depth>1?'  '.repeat(Math.min(depth-1,2)):'';
+                      const sep=(parts.length>0&&(prevTag!=='LI'||prevList!==parent))?'\n\n':(parts.length>0?'\n':'');
+                      parts.push(sep+indent+prefix+raw);
+                      prevList=parent;
+                    }else{
+                      const sep=parts.length>0?'\n\n':'';
+                      parts.push(sep+raw);
+                      prevList=null;
+                    }
+                    prevTag=el.tagName;
+                  });
+                  notes=parts.join('').trim();
+                }else{
+                  notes=(n.innerText||'').trim();
+                }
+              }
+            }
+            if(doc.querySelector('.punch-viewer-content,.punch-viewer-container'))inShow=true;
+            const bodyText=doc.body?doc.body.innerText:'';
+            const m=bodyText.match(/(\d+)\s*\/\s*(\d+)/);
+            const pvNum=doc.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label,.docs-material-menu-button-flat-default-caption')?.innerText?.trim()||'';
+            const pvFrac=pvNum.match(/(\d+)\s*\/\s*(\d+)/);
+            if(pvFrac){
+              if(!idx)idx=pvFrac[1];
+              if(!tot)tot=pvFrac[2];
+            }else if(!idx){
+              const pvOnly=pvNum.match(/\d+/);
+              if(pvOnly)idx=pvOnly[0];
+            }
+            if(!idx){
+              const ariaEl=doc.querySelector('[aria-label*="Slide "]');
+              const ariaM=ariaEl?.getAttribute('aria-label')?.match(/Slide\s+(\d+)/i);
+              if(ariaM)idx=ariaM[1];
+            }
+            if(!tot&&m){
+              if(!idx)idx=m[1];
+              tot=m[2];
+            }
+            if(!tot){
+              const opts=doc.querySelectorAll('.punch-viewer-nav-menu [role="option"],[role="option"]');
+              if(opts.length>0)tot=String(opts.length);
+            }
+            if(!tot||!idx){
+              const thumbs=Array.from(doc.querySelectorAll('.punch-filmstrip-thumbnail'));
+              if(thumbs.length>0){
+                if(!tot)tot=String(thumbs.length);
+                if(!idx){
+                  const selIdx=thumbs.findIndex(function(th){return th.getAttribute('aria-selected')==='true';});
+                  if(selIdx>=0)idx=String(selIdx+1);
+                  else{
+                    const selPage=doc.querySelector('.punch-filmstrip-selected-thumbnail-pagenumber')?.textContent?.match(/\d+/)?.[0];
+                    if(selPage)idx=selPage;
+                  }
                 }
               }
             }

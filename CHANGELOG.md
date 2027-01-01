@@ -2,6 +2,16 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.3.3] - 2027-01-02
+
+### Fixed
+- **OnePlus Watch 3 scrollwheel volume control (`WearMainActivity.kt`, `WearApp.kt`):** Captured `InputDevice.SOURCE_ROTARY_ENCODER` events at the Activity level (`dispatchGenericMotionEvent`) and routed them through a single `SharedFlow` instead of unreliable `FocusRequester` modifiers inside `HorizontalPager`, so turning the crown reliably adjusts volume (with full 360° green arc HUD), live-seeks in the Scrubber, and scrolls Settings.
+- **Wear OS foreground persistence (`WearSessionService.kt`, `WearMainActivity.kt`):** Added a `mediaPlayback` foreground service bound to Wear OS `OngoingActivity` (`androidx.wear:wear-ongoing:1.1.0`) so Wear OS returns straight to MacMedia when waking the watch, plus an **"End session"** chip in Watch Settings to stop it cleanly.
+- **Google Slides fullscreen iframe slide counter (`PresentationAdapter.swift`):** Updated `slidesJS` to scan accessible same-origin iframes (including `iframe.punch-present-iframe` launched from `/edit`) and `.docs-material-menu-button-flat-default-caption`.
+
+### Added
+- **Watch fallback slide counter (`WearApp.kt`):** When a presentation app doesn't expose slide numbers (e.g., PDFs or Canva), the Watch displays a relative `#1`, `#2`, … counter that increments/decrements on `NEXT_SLIDE`/`PREV_SLIDE` (tap to reset to `#1`).
+
 ## [0.3.2] - 2027-01-01
 
 ### Fixed
