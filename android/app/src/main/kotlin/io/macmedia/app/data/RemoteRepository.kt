@@ -2,7 +2,11 @@ package io.macmedia.app.data
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.SystemClock
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -62,6 +66,10 @@ class RemoteRepository(
     private var pendingTlsEnabled: Boolean = false
     private var pendingCertFingerprint: String = ""
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    @Volatile
+    private var lastArtworkSource: String? = null
+    @Volatile
+    private var lastWearArtwork: String? = null
     @Volatile
     private var lastLocalVolumeChangeElapsedMs: Long = 0L
 
@@ -339,7 +347,8 @@ class RemoteRepository(
             activePresentationTitle = pres.activeTitle ?: "",
             currentSlide = pres.currentSlide,
             totalSlides = pres.totalSlides,
-            inSlideshow = pres.inSlideshow == true
+            inSlideshow = pres.inSlideshow == true,
+            artworkBase64 = buildWearArtworkBase64(current?.artworkBase64)
         )
         val bytes = MacMediaJson.encodeToString(WearCompactState.serializer(), compact).encodeToByteArray()
         runCatching {
@@ -349,5 +358,35 @@ class RemoteRepository(
                 msgClient.sendMessage(node.id, WearPaths.STATE_UPDATE, bytes).await()
             }
         }
+    }
+
+    private fun buildWearArtworkBase64(sourceBase64: String?): String? {
+        if (sourceBase64.isNullOrBlank()) {
+            lastArtworkSource = null
+            lastWearArtwork = null
+            return null
+        }
+        if (sourceBase64 == lastArtworkSource) {
+            return lastWearArtwork
+        }
+        val result = runCatching {
+            val rawBytes = Base64.decode(sourceBase64, Base64.DEFAULT)
+            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@runCatching null
+            val side = minOf(bmp.width, bmp.height)
+            val xOffset = (bmp.width - side) / 2
+            val yOffset = (bmp.height - side) / 2
+            val cropped = Bitmap.createBitmap(bmp, xOffset, yOffset, side, side)
+            val scaled = Bitmap.createScaledBitmap(cropped, 160, 160, true)
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 55, out)
+            if (scaled !== cropped) scaled.recycle()
+            if (cropped !== bmp) cropped.recycle()
+            bmp.recycle()
+            val bytes = out.toByteArray()
+            if (bytes.size <= 28_000) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+        }.getOrNull()
+        lastArtworkSource = sourceBase64
+        lastWearArtwork = result
+        return result
     }
 }

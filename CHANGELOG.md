@@ -2,14 +2,17 @@
 
 All notable changes to MacMedia are documented in this file.
 
-## [Unreleased]
+## [0.3.1] - 2027-01-01
 
 ### Changed
-- **Wear OS v2 redesign (3-page pager):**
-  - Media page now displays the full track/video title with `basicMarquee()` auto-scroll (removed the opaque bundle-ID subtitle), a live-ticking outer circular progress ring, a tappable timeline bar opening a full-screen `InlineSlider` + rotating-crown scrub overlay, `Prev / Play / Next` main row, configurable `-${seekStepSec}s` / `+${seekStepSec}s` seek buttons, and rotating-crown volume control with an animated volume arc and auto-fading `%` HUD pill.
-  - Slides page now starts in **Standby** (unlock-only **Enable Slides** button — never enters fullscreen automatically or accidentally turns pages in open PDFs) and expands into spacious `Prev` (`54dp`) / `NEXT` (`76dp`) buttons with compact circular icon-only `Timer`, `Black screen`, and `Lock` controls.
-  - Added a dedicated **Settings** page (`Seek: 5s/10s/15s/30s`, `No-Server (BT)` moved off the Slides screen, connection status & manual refresh).
-- **Phone ↔ Watch bridge (`WearPaths.kt`, `RemoteRepository.kt`, `PhoneWearBridgeService.kt`):** Extended `WearCompactState` with playback timeline, mute, and presentation metadata, and added `WearCommandCodec` for parameterized `SEEK_FORWARD`, `SEEK_BACKWARD`, `SEEK_TO`, and `SET_VOLUME` commands plus instant optimistic volume pushes.
+- **Wear OS dark-glass expressive redesign (3-page pager):**
+  - **Ambient artwork backdrop:** Pixel 6 now downscales and caches track artwork (`160×160` JPEG, `<= 28 KB`) in `WearCompactState` and Wear renders it full-bleed behind the Media controls with conditional Gaussian blur (API 31+) and a true-black AMOLED radial vignette (indigo/cyan ambient glow when absent).
+  - **MacMedia dark-glass palette & motion:** Cohesive midnight glass pills with `1dp` translucent borders and electric cyan accents matching the Option A app icon, morphing Play/Pause shape (`circle` paused ↔ `rounded squircle` playing), lower dark-glass capsule for `-Xs · Vol− · Vol+ · +Xs`, and tabular numerals (`tnum`) on all timestamps, volume `%`, slide counters, and presentation timer.
+  - **Media controls:** Full track/video title with `basicMarquee()` auto-scroll (removed the opaque bundle-ID subtitle), live-ticking outer circular progress ring, tappable timeline bar opening a full-screen `InlineSlider` + rotating-crown scrub overlay, `Prev / Play / Next` main row, configurable `-${seekStepSec}s` / `+${seekStepSec}s` seek buttons, and rotating-crown volume control with an animated volume arc and auto-fading `%` HUD pill.
+  - **Spacious Slides cockpit:** Starts in **Standby** with a live connection badge and unlock-only **Enable Slides** button (never enters fullscreen automatically or accidentally turns pages in open PDFs); Active mode shows a top dark-glass slide/timer pill (shifts amber at 15m, coral at 30m), asymmetric dominant **`NEXT →`** pill (`104×68dp`) + circular **`←`** button (`48dp`), and 3 compact dark-glass circular icon-only buttons (`Timer`, `Black screen`, `Lock`).
+  - **Native curved Settings (`ScalingLazyColumn` + `PositionIndicator`):** Rotary-scrollable settings list for `Seek step` (`5s/10s/15s/30s`), connection status & manual sync, and `No-Server (BT)` moved off the Slides screen.
+- **Phone ↔ Watch bridge (`WearPaths.kt`, `RemoteRepository.kt`, `PhoneWearBridgeService.kt`):** Extended `WearCompactState` with playback timeline, mute, artwork, and presentation metadata, and added `WearCommandCodec` for parameterized `SEEK_FORWARD`, `SEEK_BACKWARD`, `SEEK_TO`, and `SET_VOLUME` commands plus instant optimistic volume pushes.
+- **Apple Silicon CI reliability:** Added `concurrency` (`cancel-in-progress: true`) on push workflows, removed `needs: test-protocol` from `build-macos` and `build-android` in `release.yml` so macOS starts immediately in parallel, and added a `macos_runner` dispatch selector (`macos-latest` vs `macos-15`, both arm64).
 
 ### Fixed
 - **Chrome PWA random-ID app name (`MediaControlAdapter.swift`):** Normalized `com.google.Chrome.*` (plus Brave, Edge, and Safari) bundle prefixes and mapped opaque `>= 20`-char alphanumeric trailing IDs to `"Media"` instead of leaking raw web-app IDs.

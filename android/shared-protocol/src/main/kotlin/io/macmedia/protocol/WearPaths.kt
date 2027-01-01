@@ -40,5 +40,6 @@ data class WearCompactState(
     val activePresentationTitle: String = "",
     val currentSlide: Int? = null,
     val totalSlides: Int? = null,
-    val inSlideshow: Boolean = false
+    val inSlideshow: Boolean = false,
+    val artworkBase64: String? = null
 )

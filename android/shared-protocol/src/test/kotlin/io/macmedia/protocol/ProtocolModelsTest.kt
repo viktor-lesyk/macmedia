@@ -106,7 +106,8 @@ class ProtocolModelsTest {
             activePresentationTitle = "Q4 Deck",
             currentSlide = 3,
             totalSlides = 12,
-            inSlideshow = true
+            inSlideshow = true,
+            artworkBase64 = "aGVsbG8="
         )
         val encoded = MacMediaJson.encodeToString(WearCompactState.serializer(), state)
         val decoded = MacMediaJson.decodeFromString(WearCompactState.serializer(), encoded)
