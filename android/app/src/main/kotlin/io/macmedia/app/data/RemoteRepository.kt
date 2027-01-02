@@ -175,7 +175,7 @@ class RemoteRepository(
             "VOLUME_UP" -> {
                 lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
                 _mediaState.value = _mediaState.value.copy(
-                    systemVolume = (_mediaState.value.systemVolume + 6).coerceIn(0, 100),
+                    systemVolume = (_mediaState.value.systemVolume + 5).coerceIn(0, 100),
                     muted = false
                 )
                 scope.launch { pushStateToWatch() }
@@ -183,7 +183,7 @@ class RemoteRepository(
             "VOLUME_DOWN" -> {
                 lastLocalVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
                 _mediaState.value = _mediaState.value.copy(
-                    systemVolume = (_mediaState.value.systemVolume - 6).coerceIn(0, 100)
+                    systemVolume = (_mediaState.value.systemVolume - 5).coerceIn(0, 100)
                 )
                 scope.launch { pushStateToWatch() }
             }

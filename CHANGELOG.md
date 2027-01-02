@@ -2,6 +2,21 @@
 
 All notable changes to MacMedia are documented in this file.
 
+## [0.3.4] - 2027-01-02
+
+### Fixed
+- **Google Slides & PowerPoint slide counter + live sync (`PresentationAdapter.swift`, `CommandRouter.swift`, `AppController.swift`, `NetworkServer.swift`):**
+  - Rewrote Google Slides DOM scanning to check `iframe.punch-present-iframe` and other same-origin iframes *before* the outer `/edit` document, read `textContent` on auto-hidden fullscreen toolbar selectors, match active `[role="option"]` items, and skip outer filmstrip `idx` when fullscreen iframe is open. Added unit-tested `mergeGoogleSlidesChunks(_:)` so Presenter View / active slideshow tabs always win over frozen `/edit` tabs.
+  - Fixed PowerPoint slideshow index query (`slide index of slide of slide show view of slide show window 1` with `current show position` fallback), wrapped AppleScript fields individually so errors don't return `nil`, surfaced an Automation permission hint on `-1743`, and fast-pathed frontmost PowerPoint `NEXT_SLIDE`/`PREV_SLIDE` arrow keys (removing the ~400 ms AppleScript delay).
+  - Added a lightweight `PresentationWatcher` (1.5s interval, runs only when clients are authenticated and a presentation app is active/running) so moving slides directly on the MacBook updates both Phone and Watch automatically.
+- **Aligned volume steps to `5%` everywhere (`CommandRouter.swift`, `MediaAggregator.swift`, `RemoteRepository.kt`, `RemoteMediaPlayer.kt`, `WearApp.kt`):** Changed all remaining `±6%` button/MediaSession steps to `±5%` to match the watch scroll wheel.
+
+### Added & Changed
+- **Wear OS 2D vertical settings drawers (`WearApp.kt`):** Added a swipe-up `VerticalPager` drawer on **Media** (Seek step, Refresh media) and **Slides** (Lock controls, End presentation, Crown changes slides toggle, Sync slides) so the global **Settings** page stays focused on app-level options (`Keep screen on`, `Connection / Sync`, `No-Server (BT)`, `End session`).
+- **Larger Wear OS slide controls & tap/double-tap timer (`WearApp.kt`):** Decluttered the active Slides screen to keep only the slide count, timer (single tap starts/pauses with live dot indicator, double tap pauses & resets to `00:00`), oversized `Prev` / `NEXT →` buttons (`84dp` tall), **Laser pointer**, and **Show/Hide screen**.
+- **Watch wrist laser pointer (`WearPaths.kt`, `PhoneWearBridgeService.kt`, `WearBridgeClient.kt`, `WearApp.kt`):** Added 1-tap toggle wrist-motion Laser pointer using fused gyroscope + accelerometer (with tilt fallback), batched `MOVE_CURSOR:dx,dy` relay over Bluetooth → Phone → Mac (`~22 Hz`, cached node IDs), forced screen-on while active, and automatic laser-off when leaving Slides / locking / entering Ambient.
+- **Safe crown slide nav & secondary hardware button (`WearApp.kt`, `WearMainActivity.kt`):** Added high-detent crown slide stepping (`650 ms` cooldown, toggleable in Slide settings) and `KEYCODE_STEM_1` / `KEYCODE_STEM_2` handling when Slides mode is armed.
+
 ## [0.3.3] - 2027-01-02
 
 ### Fixed

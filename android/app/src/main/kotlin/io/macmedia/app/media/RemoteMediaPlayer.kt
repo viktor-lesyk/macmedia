@@ -122,7 +122,7 @@ class RemoteMediaPlayer(
     }
 
     override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
-        val next = (latestState.systemVolume + 6).coerceIn(0, 100)
+        val next = (latestState.systemVolume + 5).coerceIn(0, 100)
         latestState = latestState.copy(systemVolume = next, muted = false)
         repository.sendMediaAction("VOLUME_UP")
         invalidateState()
@@ -130,7 +130,7 @@ class RemoteMediaPlayer(
     }
 
     override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
-        val next = (latestState.systemVolume - 6).coerceIn(0, 100)
+        val next = (latestState.systemVolume - 5).coerceIn(0, 100)
         latestState = latestState.copy(systemVolume = next)
         repository.sendMediaAction("VOLUME_DOWN")
         invalidateState()

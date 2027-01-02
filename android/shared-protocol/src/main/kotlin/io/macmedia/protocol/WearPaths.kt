@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 object WearPaths {
     const val COMMAND_MEDIA = "/macmedia/cmd/media"
     const val COMMAND_PRESENTATION = "/macmedia/cmd/presentation"
+    const val COMMAND_SYSTEM = "/macmedia/cmd/system"
     const val COMMAND_REFRESH = "/macmedia/cmd/refresh"
     const val STATE_UPDATE = "/macmedia/state"
 }
@@ -20,6 +21,18 @@ object WearCommandCodec {
         } else {
             raw to null
         }
+    }
+
+    fun encodeCursorMove(dx: Int, dy: Int): String = "MOVE_CURSOR:$dx,$dy"
+
+    fun parseCursorMove(raw: String): Pair<Int, Int>? {
+        val prefix = "MOVE_CURSOR:"
+        if (!raw.startsWith(prefix)) return null
+        val parts = raw.removePrefix(prefix).split(',')
+        if (parts.size != 2) return null
+        val dx = parts[0].trim().toIntOrNull() ?: return null
+        val dy = parts[1].trim().toIntOrNull() ?: return null
+        return dx to dy
     }
 }
 

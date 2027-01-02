@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -23,6 +24,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 class WearMainActivity : ComponentActivity() {
     private var isAmbient by mutableStateOf(false)
     private val rotaryEvents = MutableSharedFlow<Float>(extraBufferCapacity = 32)
+    private val hardwareButtonEvents = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    @Volatile
+    private var slidesArmed: Boolean = false
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -61,6 +65,8 @@ class WearMainActivity : ComponentActivity() {
                 bridge = bridge,
                 isAmbient = isAmbient,
                 rotaryEvents = rotaryEvents,
+                hardwareButtonEvents = hardwareButtonEvents,
+                onSlidesArmedChanged = { slidesArmed = it },
                 onKeepScreenOnChanged = { keepOn ->
                     runOnUiThread {
                         if (keepOn) {
@@ -87,5 +93,15 @@ class WearMainActivity : ComponentActivity() {
             }
         }
         return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (slidesArmed && event?.repeatCount == 0 &&
+            (keyCode == KeyEvent.KEYCODE_STEM_1 || keyCode == KeyEvent.KEYCODE_STEM_2)
+        ) {
+            hardwareButtonEvents.tryEmit(keyCode)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 }

@@ -31,6 +31,15 @@ class PhoneWearBridgeService : WearableListenerService() {
                 }
             }
             WearPaths.COMMAND_PRESENTATION -> repo.sendPresentationAction(payload)
+            WearPaths.COMMAND_SYSTEM -> {
+                val cursor = WearCommandCodec.parseCursorMove(payload)
+                if (cursor != null) {
+                    repo.sendSystemAction("MOVE_CURSOR", dx = cursor.first.toDouble(), dy = cursor.second.toDouble())
+                } else {
+                    val (action, _) = WearCommandCodec.parse(payload)
+                    repo.sendSystemAction(action)
+                }
+            }
             WearPaths.COMMAND_REFRESH -> {
                 repo.sendMediaAction("REFRESH")
                 repo.sendPresentationAction("REFRESH", includePreview = false)

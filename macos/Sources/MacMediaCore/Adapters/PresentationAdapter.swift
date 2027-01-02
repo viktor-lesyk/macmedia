@@ -146,8 +146,11 @@ public final class PresentationAdapter: @unchecked Sendable {
             frontBundle == Self.acrobatBundle ||
             frontBundle == Self.libreOfficeBundle
 
-        // 1. PowerPoint frontmost — NEVER fall through to Chrome!
+        // 1. PowerPoint frontmost — fast-path arrow keys for instant slides, NEVER fall through to Chrome!
         if frontBundle == Self.powerPointBundle {
+            if upper == "NEXT_SLIDE" || upper == "PREV_SLIDE" {
+                return sendKeyboardFallback(action: upper, adapterId: "powerpoint", frontBundle: frontBundle, shortcutKey: shortcutKey, modifiers: modifiers)
+            }
             if case .success = executePowerPoint(action: upper) {
                 return .success(())
             }
@@ -371,40 +374,78 @@ public final class PresentationAdapter: @unchecked Sendable {
         tell application "Microsoft PowerPoint"
             if (count of presentations) is 0 then return ""
             set pres to active presentation
-            set pName to name of pres
-            set totalCount to count of slides of pres
+            set pName to "PowerPoint"
+            try
+                set pName to name of pres
+            end try
+            set totalCount to 0
+            try
+                set totalCount to count of slides of pres
+            end try
             set inShow to false
-            set idx to 1
+            set idx to 0
             try
                 if (count of slide show windows) > 0 then
                     set inShow to true
-                    set idx to slide number of slide show view of slide show window 1
+                    try
+                        set idx to slide index of slide of slide show view of slide show window 1
+                    on error
+                        try
+                            set idx to current show position of slide show view of slide show window 1
+                        on error
+                            set idx to 0
+                        end try
+                    end try
                 else
-                    set idx to slide index of slide range of selection of document window 1
+                    try
+                        set idx to slide index of slide of view of document window 1
+                    on error
+                        try
+                            set idx to slide index of slide range of selection of document window 1
+                        on error
+                            set idx to 0
+                        end try
+                    end try
                 end if
             on error
-                set idx to 1
+                set idx to 0
             end try
             set noteText to ""
-            try
-                set np to notes page of slide idx of pres
-                repeat with sh in shapes of np
-                    try
-                        if has text frame of sh then
-                            set tc to content of text range of text frame of sh
-                            if tc is not missing value and tc is not "" and tc is not (idx as string) then
-                                if noteText is not "" then set noteText to noteText & linefeed & linefeed
-                                set noteText to noteText & tc
+            if idx > 0 then
+                try
+                    set np to notes page of slide idx of pres
+                    repeat with sh in shapes of np
+                        try
+                            if has text frame of sh then
+                                set tc to content of text range of text frame of sh
+                                if tc is not missing value and tc is not "" and tc is not (idx as string) then
+                                    if noteText is not "" then set noteText to noteText & linefeed & linefeed
+                                    set noteText to noteText & tc
+                                end if
                             end if
-                        end if
-                    end try
-                end repeat
-            end try
+                        end try
+                    end repeat
+                end try
+            end if
             return pName & ":::" & (inShow as string) & ":::" & (idx as string) & ":::" & (totalCount as string) & ":::" & noteText
         end tell
         """
         let res = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 2.5)
-        guard res.status == 0, !res.stdout.isEmpty else { return nil }
+        if res.status != 0 {
+            let errLower = res.stderr.lowercased()
+            if errLower.contains("-1743") || errLower.contains("not authorized") {
+                return PresentationStateSnapshot(
+                    activeApp: "PowerPoint",
+                    activeTitle: "PowerPoint",
+                    adapterId: "powerpoint",
+                    notes: nil,
+                    notesStatus: "Allow MacMedia to control PowerPoint in System Settings -> Privacy & Security -> Automation for live slide count & notes.",
+                    capabilities: ["NEXT_SLIDE", "PREV_SLIDE", "START", "END", "BLACK_SCREEN", "WHITE_SCREEN", "FIRST_SLIDE", "LAST_SLIDE", "PREVIEW", "REFRESH"]
+                )
+            }
+            return nil
+        }
+        guard !res.stdout.isEmpty else { return nil }
         let parts = res.stdout.components(separatedBy: ":::")
         guard parts.count >= 5 else { return nil }
         let title = parts[0]
@@ -637,17 +678,50 @@ public final class PresentationAdapter: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") else { return nil }
         let slidesJS = #"""
         (function(){
-          const docs=[document];
+          const presentIframe=document.querySelector('iframe.punch-present-iframe');
+          const hasPresentIframe=Boolean(presentIframe);
+          const docs=[];
+          if(presentIframe){
+            try{if(presentIframe.contentDocument)docs.push(presentIframe.contentDocument);}catch(e){}
+          }
           document.querySelectorAll('iframe').forEach(function(f){
+            if(f===presentIframe)return;
             try{if(f.contentDocument)docs.push(f.contentDocument);}catch(e){}
           });
+          docs.push(document);
+          function readText(el){
+            if(!el)return '';
+            const t=(el.textContent||el.innerText||'').replace(/\s+/g,' ').trim();
+            return t;
+          }
+          function parseSlideNums(raw){
+            if(!raw)return null;
+            const frac=raw.match(/(\d+)\s*(?:\/|of)\s*(\d+)/i);
+            if(frac){
+              const i=parseInt(frac[1],10);
+              const t=parseInt(frac[2],10);
+              if(i>0&&t>0&&i<=2000&&t<=2000)return {i:String(i),t:String(t)};
+            }
+            const labelled=raw.match(/Slide\s+(\d+)/i);
+            if(labelled){
+              const i=parseInt(labelled[1],10);
+              if(i>0&&i<=2000)return {i:String(i),t:''};
+            }
+            const only=raw.match(/^\s*(\d+)\s*$/);
+            if(only){
+              const i=parseInt(only[1],10);
+              if(i>0&&i<=2000)return {i:String(i),t:''};
+            }
+            return null;
+          }
           let notes='';
           let hasPresenter=/\/presenter(\b|$)/.test(location.pathname);
-          let inShow=hasPresenter||/\/present(\b|$)/.test(location.pathname)||Boolean(document.querySelector('iframe.punch-present-iframe'));
+          let inShow=hasPresenter||/\/present(\b|$)/.test(location.pathname)||hasPresentIframe;
           let idx='';
           let tot='';
           for(let d=0;d<docs.length;d++){
             const doc=docs[d];
+            const isOuterWithPresentIframe=(doc===document&&hasPresentIframe);
             const n=doc.querySelector('.punch-viewer-speakernotes-text-body-scrollable,.punch-viewer-speakernotes-text-container,.punch-viewer-speakernotes-page,[aria-label*="Speaker notes"]');
             if(n){
               hasPresenter=true;
@@ -695,42 +769,68 @@ public final class PresentationAdapter: @unchecked Sendable {
                 }
               }
             }
-            if(doc.querySelector('.punch-viewer-content,.punch-viewer-container'))inShow=true;
-            const bodyText=doc.body?doc.body.innerText:'';
-            const m=bodyText.match(/(\d+)\s*\/\s*(\d+)/);
-            const pvNum=doc.querySelector('.punch-viewer-speakernotes-page-number,.punch-viewer-nav-label,.docs-material-menu-button-flat-default-caption')?.innerText?.trim()||'';
-            const pvFrac=pvNum.match(/(\d+)\s*\/\s*(\d+)/);
-            if(pvFrac){
-              if(!idx)idx=pvFrac[1];
-              if(!tot)tot=pvFrac[2];
-            }else if(!idx){
-              const pvOnly=pvNum.match(/\d+/);
-              if(pvOnly)idx=pvOnly[0];
+            if(doc.querySelector('.punch-viewer-content,.punch-viewer-container,.punch-viewer-navbar'))inShow=true;
+            if(!idx||!tot){
+              const pvEl=doc.querySelector('.punch-viewer-speakernotes-page-number');
+              const pvParsed=parseSlideNums(readText(pvEl))||parseSlideNums(pvEl?.getAttribute?.('aria-label')||'');
+              if(pvParsed){
+                if(!idx&&pvParsed.i)idx=pvParsed.i;
+                if(!tot&&pvParsed.t)tot=pvParsed.t;
+              }
             }
-            if(!idx){
-              const ariaEl=doc.querySelector('[aria-label*="Slide "]');
-              const ariaM=ariaEl?.getAttribute('aria-label')?.match(/Slide\s+(\d+)/i);
-              if(ariaM)idx=ariaM[1];
+            if(!idx||!tot){
+              const navEls=doc.querySelectorAll('.punch-viewer-nav-label,.punch-viewer-navbar .docs-material-menu-button-flat-default-caption,.punch-viewer-nav-rounded-container .docs-material-menu-button-flat-default-caption,.punch-viewer-navbar [role="listbox"],.punch-viewer-navbar [aria-haspopup="listbox"]');
+              for(let k=0;k<navEls.length;k++){
+                const el=navEls[k];
+                const parsed=parseSlideNums(readText(el))||parseSlideNums(el.getAttribute('aria-label')||'');
+                if(parsed){
+                  if(!idx&&parsed.i)idx=parsed.i;
+                  if(!tot&&parsed.t)tot=parsed.t;
+                  if(idx&&tot)break;
+                }
+              }
             }
-            if(!tot&&m){
-              if(!idx)idx=m[1];
-              tot=m[2];
-            }
-            if(!tot){
-              const opts=doc.querySelectorAll('.punch-viewer-nav-menu [role="option"],[role="option"]');
-              if(opts.length>0)tot=String(opts.length);
-            }
-            if(!tot||!idx){
-              const thumbs=Array.from(doc.querySelectorAll('.punch-filmstrip-thumbnail'));
-              if(thumbs.length>0){
-                if(!tot)tot=String(thumbs.length);
+            if(!idx||!tot){
+              const opts=Array.from(doc.querySelectorAll('.punch-viewer-nav-menu [role="option"],.punch-viewer-navbar [role="option"],[role="listbox"] [role="option"]'));
+              if(opts.length>0){
+                if(!tot)tot=String(opts.length);
                 if(!idx){
-                  const selIdx=thumbs.findIndex(function(th){return th.getAttribute('aria-selected')==='true';});
+                  const selIdx=opts.findIndex(function(o){
+                    const cls=o.className||'';
+                    return o.getAttribute('aria-selected')==='true'||(typeof cls==='string'&&(cls.indexOf('goog-option-selected')>=0||cls.indexOf('goog-menuitem-highlight')>=0));
+                  });
                   if(selIdx>=0)idx=String(selIdx+1);
-                  else{
-                    const selPage=doc.querySelector('.punch-filmstrip-selected-thumbnail-pagenumber')?.textContent?.match(/\d+/)?.[0];
-                    if(selPage)idx=selPage;
+                }
+              }
+            }
+            if(!idx||!tot){
+              const stageEls=doc.querySelectorAll('.punch-viewer-content,.punch-viewer-svgpage-svgcontainer,[role="region"][aria-roledescription="slide"]');
+              for(let s=0;s<stageEls.length;s++){
+                const el=stageEls[s];
+                const pos=el.getAttribute('aria-posinset');
+                const size=el.getAttribute('aria-setsize');
+                if(!idx&&pos&&/^\d+$/.test(pos))idx=pos;
+                if(!tot&&size&&/^\d+$/.test(size))tot=size;
+                if(!idx){
+                  const p=parseSlideNums(el.getAttribute('aria-label')||'');
+                  if(p){
+                    if(p.i)idx=p.i;
+                    if(!tot&&p.t)tot=p.t;
                   }
+                }
+                if(idx&&tot)break;
+              }
+            }
+            const thumbs=Array.from(doc.querySelectorAll('.punch-filmstrip-thumbnail'));
+            if(thumbs.length>0){
+              if(!tot)tot=String(thumbs.length);
+              if(!idx&&!isOuterWithPresentIframe){
+                const selIdx=thumbs.findIndex(function(th){return th.getAttribute('aria-selected')==='true';});
+                if(selIdx>=0)idx=String(selIdx+1);
+                else{
+                  const selEl=doc.querySelector('.punch-filmstrip-selected-thumbnail-pagenumber');
+                  const selPage=readText(selEl).match(/\d+/)?.[0];
+                  if(selPage)idx=selPage;
                 }
               }
             }
@@ -823,33 +923,14 @@ public final class PresentationAdapter: @unchecked Sendable {
             )
         }
 
-        var notes: String? = nil
-        var currentSlide: Int? = nil
-        var totalSlides: Int? = nil
-        for chunk in jsonStr.components(separatedBy: "|||TAB|||") {
-            let trimmed = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty,
-                  let data = trimmed.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                continue
-            }
-            if notes == nil, let n = obj["notes"] as? String {
-                let cleaned = Self.normalizeNotes(n)
-                if !cleaned.isEmpty { notes = cleaned }
-            }
-            if currentSlide == nil, let iStr = obj["idx"] as? String, let i = Int(iStr), i > 0 {
-                currentSlide = i
-            }
-            if totalSlides == nil, let tStr = obj["tot"] as? String, let t = Int(tStr), t > 0 {
-                totalSlides = t
-            }
-            if let s = obj["inShow"] as? Bool, s {
-                inSlideshow = true
-            }
-            if let pv = obj["hasPresenter"] as? Bool, pv {
-                hasPresenterView = true
-            }
+        let merged = Self.mergeGoogleSlidesChunks(jsonStr.components(separatedBy: "|||TAB|||"))
+        let notes = merged.notes
+        let currentSlide = merged.currentSlide
+        let totalSlides = merged.totalSlides
+        if merged.inSlideshow {
+            inSlideshow = true
         }
+        hasPresenterView = merged.hasPresenterView
 
         lock.lock()
         lastHadPresenterView = hasPresenterView
@@ -946,6 +1027,45 @@ public final class PresentationAdapter: @unchecked Sendable {
         CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return mutableData as Data
+    }
+
+    /// Merges per-tab JSON payloads from Google Slides so active Presenter View / Slideshow tabs
+    /// always take priority over a frozen background `/edit` tab for slide numbering.
+    public static func mergeGoogleSlidesChunks(_ chunks: [String]) -> (notes: String?, currentSlide: Int?, totalSlides: Int?, inSlideshow: Bool, hasPresenterView: Bool) {
+        struct ParsedChunk {
+            let rank: Int
+            let notes: String?
+            let idx: Int?
+            let tot: Int?
+            let inShow: Bool
+            let hasPresenter: Bool
+        }
+
+        var parsed: [ParsedChunk] = []
+        for chunk in chunks {
+            let trimmed = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  let data = trimmed.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                continue
+            }
+            let hasPresenter = (obj["hasPresenter"] as? Bool) ?? false
+            let inShow = ((obj["inShow"] as? Bool) ?? false) || hasPresenter
+            let rank = hasPresenter ? 3 : (inShow ? 2 : 1)
+            let rawNotes = (obj["notes"] as? String).map { Self.normalizeNotes($0) }
+            let cleanNotes = (rawNotes?.isEmpty == false) ? rawNotes : nil
+            let idx = (obj["idx"] as? String).flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
+            let tot = (obj["tot"] as? String).flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
+            parsed.append(ParsedChunk(rank: rank, notes: cleanNotes, idx: idx, tot: tot, inShow: inShow, hasPresenter: hasPresenter))
+        }
+
+        let sorted = parsed.sorted { $0.rank > $1.rank }
+        let notes = sorted.compactMap { $0.notes }.first
+        let currentSlide = sorted.compactMap { $0.idx }.first
+        let totalSlides = sorted.compactMap { $0.tot }.first
+        let inSlideshow = sorted.contains { $0.inShow }
+        let hasPresenterView = sorted.contains { $0.hasPresenter }
+        return (notes, currentSlide, totalSlides, inSlideshow, hasPresenterView)
     }
 
     private static func isAppRunning(bundleId: String) -> Bool {

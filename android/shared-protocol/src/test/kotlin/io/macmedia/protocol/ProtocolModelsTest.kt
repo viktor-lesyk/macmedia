@@ -91,6 +91,13 @@ class ProtocolModelsTest {
         assertEquals("SET_VOLUME" to 65L, WearCommandCodec.parse("SET_VOLUME:65"))
         assertEquals("SET_VOLUME" to null, WearCommandCodec.parse("SET_VOLUME:bad"))
 
+        assertEquals("MOVE_CURSOR:12,-7", WearCommandCodec.encodeCursorMove(12, -7))
+        assertEquals(12 to -7, WearCommandCodec.parseCursorMove("MOVE_CURSOR:12,-7"))
+        assertEquals(0 to 0, WearCommandCodec.parseCursorMove("MOVE_CURSOR:0,0"))
+        assertNull(WearCommandCodec.parseCursorMove("MOVE_CURSOR:12"))
+        assertNull(WearCommandCodec.parseCursorMove("MOVE_CURSOR:a,b"))
+        assertNull(WearCommandCodec.parseCursorMove("LEFT_CLICK"))
+
         val state = WearCompactState(
             connected = true,
             serverName = "MacBook",

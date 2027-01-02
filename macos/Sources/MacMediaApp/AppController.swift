@@ -32,6 +32,109 @@ public final class AppController: ObservableObject {
     private let system: SystemAdapter
     private var router: CommandRouter?
     private var server: NetworkServer?
+    private var presentationWatcher: PresentationWatcher?
+
+    private final class PresentationWatcher: @unchecked Sendable {
+        private struct Signature: Equatable {
+            let adapterId: String
+            let activeApp: String?
+            let activeTitle: String?
+            let inSlideshow: Bool?
+            let currentSlide: Int?
+            let totalSlides: Int?
+            let notes: String?
+        }
+
+        private let presentation: PresentationAdapter
+        private let server: NetworkServer
+        private let queue = DispatchQueue(label: "io.macmedia.presentation-watch", qos: .utility)
+        private let lock = NSLock()
+        private var timer: DispatchSourceTimer?
+        private var lastSignature: Signature?
+        private var isPolling = false
+
+        init(presentation: PresentationAdapter, server: NetworkServer) {
+            self.presentation = presentation
+            self.server = server
+        }
+
+        func start() {
+            stop()
+            let t = DispatchSource.makeTimerSource(queue: queue)
+            t.schedule(deadline: .now() + 1.5, repeating: 1.5)
+            t.setEventHandler { [weak self] in
+                self?.pollIfNeeded()
+            }
+            lock.lock()
+            timer = t
+            lock.unlock()
+            t.resume()
+        }
+
+        func stop() {
+            lock.lock()
+            let currentTimer = timer
+            timer = nil
+            lastSignature = nil
+            lock.unlock()
+            currentTimer?.cancel()
+        }
+
+        private func pollIfNeeded() {
+            lock.lock()
+            if isPolling {
+                lock.unlock()
+                return
+            }
+            guard server.hasAuthenticatedClients else {
+                lock.unlock()
+                return
+            }
+            isPolling = true
+            lock.unlock()
+
+            defer {
+                lock.lock()
+                isPolling = false
+                lock.unlock()
+            }
+
+            let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let watchedBundles: Set<String> = [
+                "com.google.Chrome",
+                "com.microsoft.Powerpoint",
+                "com.apple.iWork.Keynote",
+                "com.apple.Preview",
+                "com.adobe.Reader",
+                "org.libreoffice.script"
+            ]
+            let hasActiveNative = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.microsoft.Powerpoint").isEmpty ||
+                !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.iWork.Keynote").isEmpty
+            guard (frontBundle.map { watchedBundles.contains($0) } == true) || hasActiveNative else {
+                return
+            }
+
+            let snap = presentation.currentState(includePreview: false)
+            let sig = Signature(
+                adapterId: snap.adapterId,
+                activeApp: snap.activeApp,
+                activeTitle: snap.activeTitle,
+                inSlideshow: snap.inSlideshow,
+                currentSlide: snap.currentSlide,
+                totalSlides: snap.totalSlides,
+                notes: snap.notes
+            )
+            lock.lock()
+            let changed = (sig != lastSignature)
+            if changed {
+                lastSignature = sig
+            }
+            lock.unlock()
+
+            guard changed, let obj = try? snap.toJSONObject() else { return }
+            server.broadcast(event: .event(type: "presentation.state", payload: obj))
+        }
+    }
 
     public var isTLSAvailable: Bool { tlsIdentity != nil }
     public var tlsFingerprintShort: String? { tlsIdentity?.shortFingerprint }
@@ -119,11 +222,17 @@ public final class AppController: ObservableObject {
     public func startServer() {
         media.start()
         server?.start()
+        if let server {
+            let watcher = presentationWatcher ?? PresentationWatcher(presentation: presentation, server: server)
+            presentationWatcher = watcher
+            watcher.start()
+        }
         isRunning = true
         appendLog("MacMedia v\(MacMediaProtocol.serverVersion) started")
     }
 
     public func stopServer() {
+        presentationWatcher?.stop()
         server?.stop()
         media.stop()
         isRunning = false

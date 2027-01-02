@@ -26,6 +26,22 @@ public final class NetworkServer: @unchecked Sendable {
     private var wsListener: NWListener?
     private var httpListener: NWListener?
     private var clients: [UUID: ClientEntry] = [:]
+    private let authCountLock = NSLock()
+    private var _authenticatedClientCount: Int = 0
+
+    public var hasAuthenticatedClients: Bool {
+        authCountLock.lock()
+        defer { authCountLock.unlock() }
+        return _authenticatedClientCount > 0
+    }
+
+    private func updateClientCountLocked() {
+        let authCount = clients.values.filter { $0.session.isAuthenticated }.count
+        authCountLock.lock()
+        _authenticatedClientCount = authCount
+        authCountLock.unlock()
+        onClientCountChanged(clients.count)
+    }
 
     private final class ClientEntry {
         let id = UUID()
@@ -89,7 +105,7 @@ public final class NetworkServer: @unchecked Sendable {
                 entry.connection.cancel()
             }
             self.clients.removeAll()
-            self.onClientCountChanged(0)
+            self.updateClientCountLocked()
         }
     }
 
@@ -128,7 +144,7 @@ public final class NetworkServer: @unchecked Sendable {
                     entry.connection.cancel()
                     self.clients.removeValue(forKey: entry.id)
                 }
-                self.onClientCountChanged(self.clients.count)
+                self.updateClientCountLocked()
                 self.onLog("Public Wi-Fi protection enabled — stopped :\(self.wsPort) and :\(self.httpPort) (wss://:\(self.wssPort) active)")
             }
         }
@@ -160,7 +176,7 @@ public final class NetworkServer: @unchecked Sendable {
                 entry.connection.cancel()
                 self.clients.removeValue(forKey: entry.id)
             }
-            self.onClientCountChanged(self.clients.count)
+            self.updateClientCountLocked()
         }
     }
 
@@ -248,7 +264,7 @@ public final class NetworkServer: @unchecked Sendable {
     private func acceptWebSocketClient(_ connection: NWConnection, isTLS: Bool) {
         let entry = ClientEntry(connection: connection, isTLS: isTLS)
         clients[entry.id] = entry
-        onClientCountChanged(clients.count)
+        updateClientCountLocked()
         onLog("Client connected (\(isTLS ? "TLS" : "LAN"), \(connection.endpoint))")
 
         connection.stateUpdateHandler = { [weak self, weak entry] state in
@@ -256,7 +272,7 @@ public final class NetworkServer: @unchecked Sendable {
             switch state {
             case .failed, .cancelled:
                 self.clients.removeValue(forKey: entry.id)
-                self.onClientCountChanged(self.clients.count)
+                self.updateClientCountLocked()
             default:
                 break
             }
@@ -274,11 +290,15 @@ public final class NetworkServer: @unchecked Sendable {
                 if metadata.opcode == .close {
                     entry.connection.cancel()
                     self.clients.removeValue(forKey: entry.id)
-                    self.onClientCountChanged(self.clients.count)
+                    self.updateClientCountLocked()
                     return
                 }
                 if (metadata.opcode == .text || metadata.opcode == .binary), let data, !data.isEmpty {
+                    let wasAuth = entry.session.isAuthenticated
                     let output = self.router.route(rawData: data, session: &entry.session)
+                    if entry.session.isAuthenticated != wasAuth {
+                        self.updateClientCountLocked()
+                    }
                     for resp in output.responses {
                         if let outData = try? resp.toJSONData() {
                             self.sendWebSocketFrame(outData, to: entry.connection)
@@ -299,7 +319,7 @@ public final class NetworkServer: @unchecked Sendable {
             } else {
                 entry.connection.cancel()
                 self.clients.removeValue(forKey: entry.id)
-                self.onClientCountChanged(self.clients.count)
+                self.updateClientCountLocked()
             }
         }
     }

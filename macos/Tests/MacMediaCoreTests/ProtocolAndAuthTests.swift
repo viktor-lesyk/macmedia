@@ -150,4 +150,22 @@ final class ProtocolAndAuthTests: XCTestCase {
         XCTAssertEqual(TLSIdentityManager.sha256Fingerprint(ofDER: TLSIdentityManager.derData(fromPEM: pem)!), fp)
         XCTAssertNil(TLSIdentityManager.derData(fromPEM: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----"))
     }
+
+    func testMergeGoogleSlidesChunksPrioritizesActiveSlideshowAndPresenterView() {
+        let editChunk = #"{"notes":"","idx":"1","tot":"12","inShow":false,"hasPresenter":false}"#
+        let showChunk = #"{"notes":"","idx":"5","tot":"","inShow":true,"hasPresenter":false}"#
+        let mergedShow = PresentationAdapter.mergeGoogleSlidesChunks([editChunk, showChunk])
+        XCTAssertEqual(mergedShow.currentSlide, 5)
+        XCTAssertEqual(mergedShow.totalSlides, 12)
+        XCTAssertTrue(mergedShow.inSlideshow)
+        XCTAssertFalse(mergedShow.hasPresenterView)
+
+        let pvChunk = #"{"notes":"Speaker\nnote\nhere","idx":"7","tot":"12","inShow":true,"hasPresenter":true}"#
+        let mergedPV = PresentationAdapter.mergeGoogleSlidesChunks([editChunk, showChunk, pvChunk])
+        XCTAssertEqual(mergedPV.currentSlide, 7)
+        XCTAssertEqual(mergedPV.totalSlides, 12)
+        XCTAssertEqual(mergedPV.notes, "Speaker note here")
+        XCTAssertTrue(mergedPV.inSlideshow)
+        XCTAssertTrue(mergedPV.hasPresenterView)
+    }
 }

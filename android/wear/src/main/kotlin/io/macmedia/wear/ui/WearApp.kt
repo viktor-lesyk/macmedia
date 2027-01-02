@@ -2,9 +2,14 @@ package io.macmedia.wear.ui
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
+import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -38,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,14 +53,17 @@ import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Slideshow
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeDown
@@ -121,11 +130,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val PREFS_NAME = "macmedia_wear_prefs"
 private const val KEY_SEEK_STEP_SEC = "seek_step_sec"
 private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+private const val KEY_CROWN_SLIDES = "crown_changes_slides"
 private val SEEK_STEP_OPTIONS = listOf(5, 10, 15, 30)
 
 // Cohesive MacMedia dark-glass palette matching the Option A app icon.
@@ -146,6 +158,8 @@ fun WearApp(
     bridge: WearBridgeClient,
     isAmbient: Boolean = false,
     rotaryEvents: Flow<Float> = emptyFlow(),
+    hardwareButtonEvents: Flow<Int> = emptyFlow(),
+    onSlidesArmedChanged: (Boolean) -> Unit = {},
     onKeepScreenOnChanged: (Boolean) -> Unit = {},
     onEndSession: () -> Unit = {}
 ) {
@@ -165,6 +179,9 @@ fun WearApp(
     }
     var keepScreenOn by remember {
         mutableStateOf(prefs.getBoolean(KEY_KEEP_SCREEN_ON, false))
+    }
+    var crownSlidesEnabled by remember {
+        mutableStateOf(prefs.getBoolean(KEY_CROWN_SLIDES, true))
     }
 
     // Optimistic live seek state so the timeline stays smooth & accurate while seeking.
@@ -186,15 +203,24 @@ fun WearApp(
     var slideTimerRunning by remember { mutableStateOf(false) }
     var slideElapsedSec by remember { mutableIntStateOf(0) }
     var screenBlacked by remember { mutableStateOf(false) }
+    var laserActive by remember { mutableStateOf(false) }
     var localSlideStep by remember { mutableIntStateOf(1) }
 
     // Live 1s ticking playback position while playing so we don't spam Bluetooth.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val pagerState = rememberPagerState(pageCount = { 3 })
+    val mediaVerticalPager = rememberPagerState(pageCount = { 2 })
+    val slidesVerticalPager = rememberPagerState(pageCount = { 2 })
+    val mediaSettingsListState = rememberScalingLazyListState()
+    val slidesSettingsListState = rememberScalingLazyListState()
     val settingsListState = rememberScalingLazyListState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+
+    val sensorManager = remember(context) { context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager }
+    val hasGyro = remember(sensorManager) { sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null }
+    val hasAccel = remember(sensorManager) { sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null }
 
     val artworkBmp = remember(state.artworkBase64) { decodeWearArtwork(state.artworkBase64) }
 
@@ -218,8 +244,105 @@ fun WearApp(
         onDispose { hid.release() }
     }
 
-    LaunchedEffect(keepScreenOn) {
-        onKeepScreenOnChanged(keepScreenOn)
+    LaunchedEffect(keepScreenOn, laserActive) {
+        onKeepScreenOnChanged(keepScreenOn || laserActive)
+    }
+
+    LaunchedEffect(slidesArmed) {
+        onSlidesArmedChanged(slidesArmed)
+        if (!slidesArmed && slidesVerticalPager.currentPage != 0) {
+            slidesVerticalPager.scrollToPage(0)
+        }
+    }
+
+    // Automatically turn off Mac laser pointer when leaving the active Slides screen or entering Ambient.
+    val onActiveSlidesMain = slidesArmed &&
+        !isAmbient &&
+        !showNoServer &&
+        !showScrubber &&
+        pagerState.currentPage == 1 &&
+        slidesVerticalPager.currentPage == 0
+
+    LaunchedEffect(onActiveSlidesMain) {
+        if (!onActiveSlidesMain && laserActive) {
+            laserActive = false
+            bridge.sendPresentationCommand("TOGGLE_LASER")
+        }
+    }
+
+    // Zero-permission wrist Laser pointer (gyroscope fused with gravity; accelerometer tilt fallback).
+    DisposableEffect(laserActive, hasGyro, hasAccel) {
+        if (!laserActive || sensorManager == null || (!hasGyro && !hasAccel)) {
+            return@DisposableEffect onDispose { }
+        }
+        val grav = floatArrayOf(0f, 0.7f, 0.7f)
+        var baseAccel: FloatArray? = null
+        var accDx = 0f
+        var accDy = 0f
+        var lastSend = SystemClock.elapsedRealtime()
+        var lastGyroTsNs = 0L
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                when (event.sensor.type) {
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        val ax = event.values[0]
+                        val ay = event.values[1]
+                        val az = event.values[2]
+                        val alpha = 0.85f
+                        grav[0] = alpha * grav[0] + (1f - alpha) * ax
+                        grav[1] = alpha * grav[1] + (1f - alpha) * ay
+                        grav[2] = alpha * grav[2] + (1f - alpha) * az
+
+                        if (!hasGyro) {
+                            val base = baseAccel ?: floatArrayOf(ax, ay, az).also { baseAccel = it }
+                            val rawX = -(ax - base[0])
+                            val rawY = (ay - base[1])
+                            if (abs(rawX) > 0.35f) accDx += rawX * 2.2f
+                            if (abs(rawY) > 0.35f) accDy += rawY * 2.2f
+                        }
+                    }
+                    Sensor.TYPE_GYROSCOPE -> {
+                        val dt = if (lastGyroTsNs == 0L) 0.02f else ((event.timestamp - lastGyroTsNs) / 1_000_000_000f).coerceIn(0.005f, 0.08f)
+                        lastGyroTsNs = event.timestamp
+                        val wx = event.values[0]
+                        val wy = event.values[1]
+                        val wz = event.values[2]
+                        val gNorm = sqrt(grav[0] * grav[0] + grav[1] * grav[1] + grav[2] * grav[2]).coerceAtLeast(1f)
+                        val gx = grav[0] / gNorm
+                        val gy = grav[1] / gNorm
+                        val gz = grav[2] / gNorm
+                        val yawRate = -(wx * gx + wy * gy + wz * gz)
+                        val pitchRate = -wx
+                        val gain = 920f
+                        if (abs(yawRate) > 0.055f) accDx += yawRate * dt * gain
+                        if (abs(pitchRate) > 0.055f) accDy += pitchRate * dt * gain
+                    }
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastSend >= 45L && (abs(accDx) >= 1.5f || abs(accDy) >= 1.5f)) {
+                    lastSend = now
+                    val sendX = accDx.coerceIn(-55f, 55f).roundToInt()
+                    val sendY = accDy.coerceIn(-55f, 55f).roundToInt()
+                    accDx = 0f
+                    accDy = 0f
+                    if (sendX != 0 || sendY != 0) {
+                        scope.launch { bridge.sendCursorMove(sendX, sendY) }
+                    }
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        val gyroSensor = if (hasGyro) sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) else null
+        val accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        accelSensor?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
+        gyroSensor?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
+
+        onDispose {
+            sensorManager.unregisterListener(listener)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -378,25 +501,101 @@ fun WearApp(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    // Activity-level hardware crown routing (works reliably inside HorizontalPager on OnePlus Watch 3).
+    fun toggleCrownSlides() {
+        val next = !crownSlidesEnabled
+        crownSlidesEnabled = next
+        prefs.edit().putBoolean(KEY_CROWN_SLIDES, next).apply()
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    fun turnOffLaserIfActive() {
+        if (laserActive) {
+            laserActive = false
+            scope.launch { bridge.sendPresentationCommand("TOGGLE_LASER") }
+        }
+    }
+
+    fun triggerNextSlide() {
+        localSlideStep += 1
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        scope.launch { bridge.sendPresentationCommand("NEXT_SLIDE") }
+    }
+
+    fun triggerPrevSlide() {
+        localSlideStep = (localSlideStep - 1).coerceAtLeast(1)
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        scope.launch { bridge.sendPresentationCommand("PREV_SLIDE") }
+    }
+
+    // Activity-level hardware crown routing (works reliably inside HorizontalPager/VerticalPager on OnePlus Watch 3).
     val latestIsAmbient by rememberUpdatedState(isAmbient)
     val latestShowNoServer by rememberUpdatedState(showNoServer)
     val latestShowScrubber by rememberUpdatedState(showScrubber)
     val latestPage by rememberUpdatedState(pagerState.currentPage)
+    val latestMediaVertPage by rememberUpdatedState(mediaVerticalPager.currentPage)
+    val latestSlidesVertPage by rememberUpdatedState(slidesVerticalPager.currentPage)
+    val latestSlidesArmed by rememberUpdatedState(slidesArmed)
+    val latestCrownSlidesEnabled by rememberUpdatedState(crownSlidesEnabled)
     val latestSeekStepSec by rememberUpdatedState(seekStepSec)
     val latestLivePosMs by rememberUpdatedState(livePositionMs)
     val latestDurationMs by rememberUpdatedState(state.durationMs)
     val latestLocalVol by rememberUpdatedState(localVolume)
 
+    LaunchedEffect(hardwareButtonEvents) {
+        hardwareButtonEvents.collect { keyCode ->
+            if (!latestSlidesArmed || latestIsAmbient || latestShowNoServer) return@collect
+            when (keyCode) {
+                KeyEvent.KEYCODE_STEM_1 -> triggerNextSlide()
+                KeyEvent.KEYCODE_STEM_2 -> triggerPrevSlide()
+            }
+        }
+    }
+
     LaunchedEffect(rotaryEvents) {
         var crownAccum = 0f
+        var slideCrownAccum = 0f
+        var lastSlideCrownInputMs = 0L
+        var lastSlideCrownTriggerMs = 0L
         rotaryEvents.collect { delta ->
             if (latestIsAmbient || latestShowNoServer) return@collect
-            if (latestPage == 2 && !latestShowScrubber) {
-                scope.launch { settingsListState.scrollBy(delta * 96f) }
-                return@collect
+            if (!latestShowScrubber) {
+                when (latestPage) {
+                    0 -> if (latestMediaVertPage == 1) {
+                        scope.launch { mediaSettingsListState.scrollBy(delta * 96f) }
+                        return@collect
+                    }
+                    1 -> if (latestSlidesArmed && latestSlidesVertPage == 1) {
+                        scope.launch { slidesSettingsListState.scrollBy(delta * 96f) }
+                        return@collect
+                    } else if (latestSlidesArmed && latestSlidesVertPage == 0 && latestCrownSlidesEnabled) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastSlideCrownInputMs > 500L) {
+                            slideCrownAccum = 0f
+                        }
+                        lastSlideCrownInputMs = now
+                        if (now - lastSlideCrownTriggerMs < 650L) {
+                            return@collect
+                        }
+                        slideCrownAccum += delta
+                        if (slideCrownAccum >= 1.2f) {
+                            slideCrownAccum = 0f
+                            lastSlideCrownTriggerMs = now
+                            triggerNextSlide()
+                        } else if (slideCrownAccum <= -1.2f) {
+                            slideCrownAccum = 0f
+                            lastSlideCrownTriggerMs = now
+                            triggerPrevSlide()
+                        }
+                        return@collect
+                    } else {
+                        return@collect
+                    }
+                    2 -> {
+                        scope.launch { settingsListState.scrollBy(delta * 96f) }
+                        return@collect
+                    }
+                }
             }
-            if (latestPage == 1 && !latestShowScrubber) return@collect
 
             crownAccum += delta
             val dir = when {
@@ -491,15 +690,26 @@ fun WearApp(
             return@MaterialTheme
         }
 
+        val isInVerticalSettings =
+            (pagerState.currentPage == 0 && mediaVerticalPager.currentPage == 1) ||
+                (pagerState.currentPage == 1 && slidesArmed && slidesVerticalPager.currentPage == 1)
+
         Scaffold(
             timeText = { TimeText() },
             positionIndicator = {
-                if (!showNoServer && !showScrubber && pagerState.currentPage == 2) {
-                    PositionIndicator(scalingLazyListState = settingsListState)
+                if (!showNoServer && !showScrubber) {
+                    when {
+                        pagerState.currentPage == 0 && mediaVerticalPager.currentPage == 1 ->
+                            PositionIndicator(scalingLazyListState = mediaSettingsListState)
+                        pagerState.currentPage == 1 && slidesArmed && slidesVerticalPager.currentPage == 1 ->
+                            PositionIndicator(scalingLazyListState = slidesSettingsListState)
+                        pagerState.currentPage == 2 ->
+                            PositionIndicator(scalingLazyListState = settingsListState)
+                    }
                 }
             },
             pageIndicator = {
-                if (!showNoServer && !showScrubber) {
+                if (!showNoServer && !showScrubber && !isInVerticalSettings) {
                     HorizontalPageIndicator(pageIndicatorState = indicatorState)
                 }
             },
@@ -687,58 +897,69 @@ fun WearApp(
                         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                             when (page) {
                                 0 -> {
-                                    // PAGE 0: Media Remote — Playback strictly separated from Audio
-                                    Box(
+                                    // PAGE 0: Media Remote (Vertical page 0: controls, Vertical page 1: Media settings)
+                                    val mediaChipColors = ChipDefaults.chipColors(
+                                        backgroundColor = WearGlassElevated,
+                                        contentColor = Color.White,
+                                        secondaryContentColor = WearTextSecondary,
+                                        iconColor = WearCyan
+                                    )
+                                    VerticalPager(
+                                        state = mediaVerticalPager,
                                         modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        // Ambient blurred artwork backdrop or subtle indigo/cyan radial glow
-                                        if (artworkBmp != null) {
-                                            val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                Modifier.blur(14.dp)
-                                            } else {
-                                                Modifier
-                                            }
-                                            Image(
-                                                bitmap = artworkBmp,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .alpha(0.42f)
-                                                    .then(blurMod)
-                                            )
+                                    ) { vPage ->
+                                        if (vPage == 0) {
                                             Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.radialGradient(
-                                                            listOf(
-                                                                Color(0x880B1120),
-                                                                Color(0xD9050811),
-                                                                WearObsidian
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                // Ambient blurred artwork backdrop or subtle indigo/cyan radial glow
+                                                if (artworkBmp != null) {
+                                                    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                        Modifier.blur(14.dp)
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                    Image(
+                                                        bitmap = artworkBmp,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .alpha(0.42f)
+                                                            .then(blurMod)
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(
+                                                                Brush.radialGradient(
+                                                                    listOf(
+                                                                        Color(0x880B1120),
+                                                                        Color(0xD9050811),
+                                                                        WearObsidian
+                                                                    )
+                                                                )
                                                             )
-                                                        )
                                                     )
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.radialGradient(
-                                                            listOf(Color(0x331D4ED8), WearObsidian)
-                                                        )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(
+                                                                Brush.radialGradient(
+                                                                    listOf(Color(0x331D4ED8), WearObsidian)
+                                                                )
+                                                            )
                                                     )
-                                            )
-                                        }
+                                                }
 
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 18.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.SpaceEvenly
-                                        ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 18.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.SpaceEvenly
+                                                ) {
                                             // 1. Full marquee video title
                                             Text(
                                                 text = if (state.connected) state.title else "Open Phone App",
@@ -906,7 +1127,7 @@ fun WearApp(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Button(
-                                                    onClick = { adjustVolume(-6) },
+                                                    onClick = { adjustVolume(-5) },
                                                     colors = ButtonDefaults.buttonColors(
                                                         backgroundColor = Color.Transparent,
                                                         contentColor = Color.White
@@ -930,7 +1151,7 @@ fun WearApp(
                                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                                 )
                                                 Button(
-                                                    onClick = { adjustVolume(6) },
+                                                    onClick = { adjustVolume(5) },
                                                     colors = ButtonDefaults.buttonColors(
                                                         backgroundColor = Color.Transparent,
                                                         contentColor = Color.White
@@ -941,6 +1162,16 @@ fun WearApp(
                                                 }
                                             }
                                         }
+
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Swipe up for media settings",
+                                            tint = Color.White.copy(alpha = 0.42f),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 12.dp)
+                                                .size(14.dp)
+                                        )
 
                                         // Full 360° green volume circle + dark-glass floating % pill (auto-fades after 1.8s).
                                         AnimatedVisibility(
@@ -991,256 +1222,480 @@ fun WearApp(
                                             }
                                         }
                                     }
-                                }
-
-                                1 -> {
-                                    // PAGE 1: Spacious Slides Cockpit (Standby lock + Active asymmetric controls)
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.radialGradient(
-                                                    listOf(Color(0x2E312E81), WearObsidian)
-                                                )
-                                            )
-                                    ) {
-                                        if (!slidesArmed) {
-                                            val targetName = state.activePresentationTitle.ifBlank {
-                                                state.activePresentationApp.ifBlank { "No deck detected" }
-                                            }
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 20.dp, vertical = 26.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .background(WearGlassSurface)
-                                                        .border(1.dp, WearGlassBorder, CircleShape)
-                                                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(6.dp)
-                                                            .clip(CircleShape)
-                                                            .background(if (state.connected) WearEmerald else WearTextSecondary)
-                                                    )
-                                                    Text(
-                                                        text = if (state.connected) "Connected" else "Offline",
-                                                        style = MaterialTheme.typography.caption2,
-                                                        color = WearTextSecondary
-                                                    )
-                                                }
-                                                Text(
-                                                    text = targetName,
-                                                    style = MaterialTheme.typography.title3,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color.White,
-                                                    textAlign = TextAlign.Center,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "Controls locked",
-                                                    style = MaterialTheme.typography.caption2,
-                                                    color = WearTextSecondary,
-                                                    textAlign = TextAlign.Center
-                                                )
-                                                Chip(
-                                                    onClick = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        slidesArmed = true
-                                                        scope.launch { bridge.requestRefresh() }
-                                                    },
-                                                    colors = ChipDefaults.primaryChipColors(
-                                                        backgroundColor = WearCyan,
-                                                        contentColor = WearCyanInk
-                                                    ),
-                                                    icon = {
-                                                        Icon(
-                                                            Icons.Default.Slideshow,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    },
-                                                    label = { Text("Enable Slides", fontWeight = FontWeight.SemiBold, maxLines = 1) }
-                                                )
-                                            }
                                         } else {
-                                            val timerColor = when {
-                                                slideElapsedSec >= 1800 -> WearCoral
-                                                slideElapsedSec >= 900 -> WearAmber
-                                                slideTimerRunning -> Color.White
-                                                else -> WearTextSecondary
-                                            }
-                                            Column(
+                                            ScalingLazyColumn(
+                                                state = mediaSettingsListState,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 28.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .padding(start = 14.dp, end = 14.dp, top = 28.dp, bottom = 20.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.SpaceEvenly
+                                                    .background(WearObsidian)
                                             ) {
-                                                // Top dark-glass pill: slide counter + tabular timer (tap resets when paused).
-                                                Row(
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .background(WearGlassSurface)
-                                                        .border(1.dp, WearGlassBorder, CircleShape)
-                                                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    val slideLabel = when {
-                                                        state.currentSlide != null && state.totalSlides != null -> "${state.currentSlide} / ${state.totalSlides}"
-                                                        state.currentSlide != null -> "#${state.currentSlide}"
-                                                        else -> "#$localSlideStep"
+                                                item {
+                                                    ListHeader {
+                                                        Text(
+                                                            text = "Media",
+                                                            style = MaterialTheme.typography.title3,
+                                                            color = Color.White
+                                                        )
                                                     }
-                                                    Text(
-                                                        text = slideLabel,
-                                                        style = MaterialTheme.typography.title3.copy(
-                                                            fontSize = 14.sp,
-                                                            fontFeatureSettings = "tnum"
-                                                        ),
-                                                        color = WearCyan,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = if (state.currentSlide == null) {
-                                                            Modifier.clickable {
-                                                                localSlideStep = 1
-                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            }
-                                                        } else {
-                                                            Modifier
-                                                        }
-                                                    )
-                                                    Text(
-                                                        text = "%02d:%02d".format(slideElapsedSec / 60, slideElapsedSec % 60),
-                                                        style = MaterialTheme.typography.title3.copy(
-                                                            fontSize = 14.sp,
-                                                            fontFeatureSettings = "tnum"
-                                                        ),
-                                                        color = timerColor,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.clickable {
-                                                            if (!slideTimerRunning && slideElapsedSec > 0) {
-                                                                slideElapsedSec = 0
-                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            }
-                                                        }
+                                                }
+                                                item {
+                                                    Chip(
+                                                        onClick = { cycleSeekStep() },
+                                                        colors = mediaChipColors,
+                                                        icon = {
+                                                            Icon(
+                                                                Icons.Default.FastForward,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        },
+                                                        label = { Text("Seek step", maxLines = 1) },
+                                                        secondaryLabel = { Text("$seekStepSec seconds", maxLines = 1) },
+                                                        modifier = Modifier.fillMaxWidth()
                                                     )
                                                 }
-
-                                                // Asymmetric dominant center: compact Prev circle + wide NEXT pill
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Button(
+                                                item {
+                                                    Chip(
                                                         onClick = {
-                                                            localSlideStep = (localSlideStep - 1).coerceAtLeast(1)
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "PREV_SLIDE") }
+                                                            scope.launch { bridge.requestRefresh() }
                                                         },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            backgroundColor = WearGlassElevated,
-                                                            contentColor = Color.White
-                                                        ),
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .border(1.dp, WearGlassBorder, CircleShape)
-                                                    ) {
-                                                        Icon(Icons.Default.ArrowBack, contentDescription = "Previous slide", modifier = Modifier.size(24.dp))
-                                                    }
-                                                    Button(
+                                                        colors = mediaChipColors,
+                                                        icon = {
+                                                            Icon(
+                                                                Icons.Default.Refresh,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        },
+                                                        label = { Text("Refresh media", maxLines = 1) },
+                                                        secondaryLabel = { Text(if (state.connected) "Tap to sync" else "Offline", maxLines = 1) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                item {
+                                                    CompactChip(
                                                         onClick = {
-                                                            localSlideStep += 1
-                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "NEXT_SLIDE") }
+                                                            scope.launch { mediaVerticalPager.animateScrollToPage(0) }
                                                         },
-                                                        shape = RoundedCornerShape(34.dp),
-                                                        colors = ButtonDefaults.buttonColors(
+                                                        colors = ChipDefaults.primaryChipColors(
                                                             backgroundColor = WearCyan,
                                                             contentColor = WearCyanInk
                                                         ),
+                                                        label = { Text("Back to Media", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                1 -> {
+                                    // PAGE 1: Spacious Slides Cockpit (Standby lock + 2D Active controls / Slide drawer)
+                                    val slideChipColors = ChipDefaults.chipColors(
+                                        backgroundColor = WearGlassElevated,
+                                        contentColor = Color.White,
+                                        secondaryContentColor = WearTextSecondary,
+                                        iconColor = WearCyan
+                                    )
+                                    VerticalPager(
+                                        state = slidesVerticalPager,
+                                        userScrollEnabled = slidesArmed,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { vPage ->
+                                        if (vPage == 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.radialGradient(
+                                                            listOf(Color(0x2E312E81), WearObsidian)
+                                                        )
+                                                    )
+                                            ) {
+                                                if (!slidesArmed) {
+                                                    val targetName = state.activePresentationTitle.ifBlank {
+                                                        state.activePresentationApp.ifBlank { "No deck detected" }
+                                                    }
+                                                    Column(
                                                         modifier = Modifier
-                                                            .width(104.dp)
-                                                            .height(68.dp)
+                                                            .fillMaxSize()
+                                                            .padding(horizontal = 20.dp, vertical = 26.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
                                                     ) {
-                                                        Icon(Icons.Default.ArrowForward, contentDescription = "Next slide", modifier = Modifier.size(34.dp))
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .background(WearGlassSurface)
+                                                                .border(1.dp, WearGlassBorder, CircleShape)
+                                                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(6.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(if (state.connected) WearEmerald else WearTextSecondary)
+                                                            )
+                                                            Text(
+                                                                text = if (state.connected) "Connected" else "Offline",
+                                                                style = MaterialTheme.typography.caption2,
+                                                                color = WearTextSecondary
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = targetName,
+                                                            style = MaterialTheme.typography.title3,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = Color.White,
+                                                            textAlign = TextAlign.Center,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "Controls locked",
+                                                            style = MaterialTheme.typography.caption2,
+                                                            color = WearTextSecondary,
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                        Chip(
+                                                            onClick = {
+                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                slidesArmed = true
+                                                                scope.launch { bridge.requestRefresh() }
+                                                            },
+                                                            colors = ChipDefaults.primaryChipColors(
+                                                                backgroundColor = WearCyan,
+                                                                contentColor = WearCyanInk
+                                                            ),
+                                                            icon = {
+                                                                Icon(
+                                                                    Icons.Default.Slideshow,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            },
+                                                            label = { Text("Enable Slides", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                                        )
+                                                    }
+                                                } else {
+                                                    val timerColor = when {
+                                                        slideElapsedSec >= 1800 -> WearCoral
+                                                        slideElapsedSec >= 900 -> WearAmber
+                                                        slideTimerRunning -> Color.White
+                                                        else -> WearTextSecondary
+                                                    }
+                                                    val timerDotColor = when {
+                                                        slideElapsedSec >= 1800 -> WearCoral
+                                                        slideElapsedSec >= 900 -> WearAmber
+                                                        slideTimerRunning -> WearCyan
+                                                        else -> WearTextSecondary.copy(alpha = 0.5f)
+                                                    }
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .padding(start = 10.dp, end = 10.dp, top = 26.dp, bottom = 24.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        // Top dark-glass pill: slide counter + tap/double-tap timer.
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .background(WearGlassSurface)
+                                                                .border(1.dp, WearGlassBorder, CircleShape)
+                                                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            val slideLabel = when {
+                                                                state.currentSlide != null && state.totalSlides != null -> "${state.currentSlide} / ${state.totalSlides}"
+                                                                state.currentSlide != null -> "#${state.currentSlide}"
+                                                                else -> "#$localSlideStep"
+                                                            }
+                                                            Text(
+                                                                text = slideLabel,
+                                                                style = MaterialTheme.typography.title3.copy(
+                                                                    fontSize = 14.sp,
+                                                                    fontFeatureSettings = "tnum"
+                                                                ),
+                                                                color = WearCyan,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = if (state.currentSlide == null) {
+                                                                    Modifier.clickable {
+                                                                        localSlideStep = 1
+                                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    }
+                                                                } else {
+                                                                    Modifier
+                                                                }
+                                                            )
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .clip(CircleShape)
+                                                                    .pointerInput(Unit) {
+                                                                        detectTapGestures(
+                                                                            onTap = {
+                                                                                slideTimerRunning = !slideTimerRunning
+                                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                            },
+                                                                            onDoubleTap = {
+                                                                                slideTimerRunning = false
+                                                                                slideElapsedSec = 0
+                                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(6.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(timerDotColor)
+                                                                )
+                                                                Text(
+                                                                    text = "%02d:%02d".format(slideElapsedSec / 60, slideElapsedSec % 60),
+                                                                    style = MaterialTheme.typography.title3.copy(
+                                                                        fontSize = 14.sp,
+                                                                        fontFeatureSettings = "tnum"
+                                                                    ),
+                                                                    color = timerColor,
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                            }
+                                                        }
+
+                                                        // Center: Oversized Prev + dominant NEXT buttons
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 4.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Button(
+                                                                onClick = { triggerPrevSlide() },
+                                                                shape = RoundedCornerShape(28.dp),
+                                                                colors = ButtonDefaults.buttonColors(
+                                                                    backgroundColor = WearGlassElevated,
+                                                                    contentColor = Color.White
+                                                                ),
+                                                                modifier = Modifier
+                                                                    .weight(0.35f)
+                                                                    .height(84.dp)
+                                                                    .border(1.dp, WearGlassBorder, RoundedCornerShape(28.dp))
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.ArrowBack,
+                                                                    contentDescription = "Previous slide",
+                                                                    modifier = Modifier.size(28.dp)
+                                                                )
+                                                            }
+                                                            Button(
+                                                                onClick = { triggerNextSlide() },
+                                                                shape = RoundedCornerShape(32.dp),
+                                                                colors = ButtonDefaults.buttonColors(
+                                                                    backgroundColor = WearCyan,
+                                                                    contentColor = WearCyanInk
+                                                                ),
+                                                                modifier = Modifier
+                                                                    .weight(0.65f)
+                                                                    .height(84.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.ArrowForward,
+                                                                    contentDescription = "Next slide",
+                                                                    modifier = Modifier.size(38.dp)
+                                                                )
+                                                            }
+                                                        }
+
+                                                        // Bottom: ONLY Laser pointer + Show/Hide screen icon buttons
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Button(
+                                                                onClick = {
+                                                                    val next = !laserActive
+                                                                    laserActive = next
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    scope.launch { bridge.sendPresentationCommand("TOGGLE_LASER") }
+                                                                },
+                                                                colors = if (laserActive) {
+                                                                    ButtonDefaults.buttonColors(backgroundColor = WearCoral, contentColor = Color.White)
+                                                                } else {
+                                                                    ButtonDefaults.buttonColors(backgroundColor = WearGlassElevated, contentColor = Color.White)
+                                                                },
+                                                                modifier = Modifier
+                                                                    .size(38.dp)
+                                                                    .border(1.dp, if (laserActive) WearCoral else WearGlassBorder, CircleShape)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.MyLocation,
+                                                                    contentDescription = if (laserActive) "Turn off laser pointer" else "Turn on laser pointer",
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                            Button(
+                                                                onClick = {
+                                                                    screenBlacked = !screenBlacked
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    scope.launch { bridge.sendPresentationCommand("BLACK_SCREEN") }
+                                                                },
+                                                                colors = if (screenBlacked) {
+                                                                    ButtonDefaults.buttonColors(backgroundColor = WearAmber, contentColor = WearCyanInk)
+                                                                } else {
+                                                                    ButtonDefaults.buttonColors(backgroundColor = WearGlassElevated, contentColor = Color.White)
+                                                                },
+                                                                modifier = Modifier
+                                                                    .size(38.dp)
+                                                                    .border(1.dp, WearGlassBorder, CircleShape)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = if (screenBlacked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                                    contentDescription = "Toggle black screen",
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                                        contentDescription = "Swipe up for slide actions",
+                                                        tint = Color.White.copy(alpha = 0.42f),
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomCenter)
+                                                            .padding(bottom = 12.dp)
+                                                            .size(14.dp)
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            ScalingLazyColumn(
+                                                state = slidesSettingsListState,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 28.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(WearObsidian)
+                                            ) {
+                                                item {
+                                                    ListHeader {
+                                                        Text(
+                                                            text = "Slides",
+                                                            style = MaterialTheme.typography.title3,
+                                                            color = Color.White
+                                                        )
                                                     }
                                                 }
-
-                                                // Bottom: 3 compact dark-glass circular icon-only buttons
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Button(
+                                                item {
+                                                    Chip(
                                                         onClick = {
-                                                            slideTimerRunning = !slideTimerRunning
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        },
-                                                        colors = if (slideTimerRunning) {
-                                                            ButtonDefaults.buttonColors(backgroundColor = WearCyan, contentColor = WearCyanInk)
-                                                        } else {
-                                                            ButtonDefaults.buttonColors(backgroundColor = WearGlassElevated, contentColor = Color.White)
-                                                        },
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .border(1.dp, WearGlassBorder, CircleShape)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = if (slideTimerRunning) Icons.Default.Pause else Icons.Default.Timer,
-                                                            contentDescription = if (slideTimerRunning) "Pause timer" else "Start timer",
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    Button(
-                                                        onClick = {
-                                                            screenBlacked = !screenBlacked
-                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            scope.launch { bridge.sendCommand(WearPaths.COMMAND_PRESENTATION, "BLACK_SCREEN") }
-                                                        },
-                                                        colors = if (screenBlacked) {
-                                                            ButtonDefaults.buttonColors(backgroundColor = WearAmber, contentColor = WearCyanInk)
-                                                        } else {
-                                                            ButtonDefaults.buttonColors(backgroundColor = WearGlassElevated, contentColor = Color.White)
-                                                        },
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .border(1.dp, WearGlassBorder, CircleShape)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = if (screenBlacked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                                            contentDescription = "Toggle black screen",
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    Button(
-                                                        onClick = {
+                                                            turnOffLaserIfActive()
                                                             slidesArmed = false
                                                             localSlideStep = 1
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            backgroundColor = WearGlassElevated,
-                                                            contentColor = Color.White
+                                                        colors = slideChipColors,
+                                                        icon = {
+                                                            Icon(
+                                                                Icons.Default.Lock,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        },
+                                                        label = { Text("Lock controls", maxLines = 1) },
+                                                        secondaryLabel = { Text("Keep slideshow open", maxLines = 1) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                item {
+                                                    Chip(
+                                                        onClick = {
+                                                            turnOffLaserIfActive()
+                                                            slidesArmed = false
+                                                            localSlideStep = 1
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            scope.launch { bridge.sendPresentationCommand("END") }
+                                                        },
+                                                        colors = ChipDefaults.chipColors(
+                                                            backgroundColor = WearGlassSurface,
+                                                            contentColor = WearCoral,
+                                                            secondaryContentColor = WearTextSecondary,
+                                                            iconColor = WearCoral
                                                         ),
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .border(1.dp, WearGlassBorder, CircleShape)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Close,
-                                                            contentDescription = "Lock slide controls",
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
+                                                        icon = {
+                                                            Icon(
+                                                                Icons.Default.Stop,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        },
+                                                        label = { Text("End presentation", maxLines = 1) },
+                                                        secondaryLabel = { Text("Exit slideshow on Mac", maxLines = 1) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                item {
+                                                    Chip(
+                                                        onClick = { toggleCrownSlides() },
+                                                        colors = slideChipColors,
+                                                        icon = {
+                                                            Icon(
+                                                                Icons.Default.Slideshow,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        },
+                                                        label = { Text("Crown changes slides", maxLines = 1) },
+                                                        secondaryLabel = {
+                                                            Text(
+                                                                text = if (crownSlidesEnabled) "On · Safe 1-slide step" else "Off",
+                                                                maxLines = 1
+                                                            )
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                item {
+                                                    Chip(
+                                                        onClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            scope.launch { bridge.requestRefresh() }
+                                                        },
+                                                        colors = slideChipColors,
+                                                        icon = {
+                                                            Icon(
+                                                                Icons.Default.Refresh,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        },
+                                                        label = { Text("Sync slides", maxLines = 1) },
+                                                        secondaryLabel = { Text("Refresh slide count", maxLines = 1) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                item {
+                                                    CompactChip(
+                                                        onClick = {
+                                                            scope.launch { slidesVerticalPager.animateScrollToPage(0) }
+                                                        },
+                                                        colors = ChipDefaults.primaryChipColors(
+                                                            backgroundColor = WearCyan,
+                                                            contentColor = WearCyanInk
+                                                        ),
+                                                        label = { Text("Back to Slides", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                                    )
                                                 }
                                             }
                                         }
@@ -1271,22 +1726,6 @@ fun WearApp(
                                                     color = Color.White
                                                 )
                                             }
-                                        }
-                                        item {
-                                            Chip(
-                                                onClick = { cycleSeekStep() },
-                                                colors = settingsChipColors,
-                                                icon = {
-                                                    Icon(
-                                                        Icons.Default.FastForward,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                },
-                                                label = { Text("Seek step", maxLines = 1) },
-                                                secondaryLabel = { Text("$seekStepSec seconds", maxLines = 1) },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
                                         }
                                         item {
                                             Chip(

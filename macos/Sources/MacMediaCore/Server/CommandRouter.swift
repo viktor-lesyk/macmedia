@@ -205,7 +205,7 @@ public final class CommandRouter: @unchecked Sendable {
                 if upperAction == "START" || upperAction == "END" {
                     Thread.sleep(forTimeInterval: 0.55)
                 } else if upperAction != "REFRESH" && upperAction != "TOGGLE_PREVIEW" {
-                    Thread.sleep(forTimeInterval: 0.10)
+                    Thread.sleep(forTimeInterval: 0.18)
                 }
                 let stateObj = (try? presentation.currentState(includePreview: includePreview).toJSONObject()) ?? [:]
                 return RoutedOutput(
@@ -243,9 +243,9 @@ public final class CommandRouter: @unchecked Sendable {
             case "SET_VOLUME":
                 result = system.setVolume(payload["volume"]?.intValue ?? 50)
             case "VOLUME_UP":
-                result = system.adjustVolume(delta: 6)
+                result = system.adjustVolume(delta: 5)
             case "VOLUME_DOWN":
-                result = system.adjustVolume(delta: -6)
+                result = system.adjustVolume(delta: -5)
             case "TOGGLE_MUTE":
                 result = system.toggleMute()
             case "LOCK_SCREEN":

@@ -123,11 +123,11 @@ public final class MediaAggregator: @unchecked Sendable {
             return .success(cachedVolumeSnapshot())
 
         case "VOLUME_UP":
-            if case .failure(let err) = system.adjustVolume(delta: 6) { return .failure(err) }
+            if case .failure(let err) = system.adjustVolume(delta: 5) { return .failure(err) }
             return .success(cachedVolumeSnapshot())
 
         case "VOLUME_DOWN":
-            if case .failure(let err) = system.adjustVolume(delta: -6) { return .failure(err) }
+            if case .failure(let err) = system.adjustVolume(delta: -5) { return .failure(err) }
             return .success(cachedVolumeSnapshot())
 
         case "TOGGLE_MUTE":
